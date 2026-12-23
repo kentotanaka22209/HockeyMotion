@@ -6,6 +6,7 @@
 - 🌐 **統一Webアプリ / オフラインPWA**: https://kentotanaka22209.github.io/HockeyMotion/
 - 📱 **iOS / iPadOS ネイティブ版 (`.ipa`)**: https://github.com/kentotanaka22209/HockeyMotion/releases/latest
 - ☁ **任意・1セル完結 Colab (CoTracker3)**: [Open in Colab](https://colab.research.google.com/github/kentotanaka22209/HockeyMotion/blob/main/colab/ultra_analyze.ipynb)
+- 📖 **使い方**: [walkthrough.md](walkthrough.md)
 
 ## 機能一覧
 - **全6種目自動判定**: `forward_stride` / `crossover` / `stickhandling` / `wrist_shot` / `slap_shot` / `sweep_pass`
