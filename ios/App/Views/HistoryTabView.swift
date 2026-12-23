@@ -32,7 +32,7 @@ public struct HistoryTabView: View {
                             let ordered = Array(store.history.reversed())
                             Chart {
                                 ForEach(Array(ordered.enumerated()), id: \.offset) { idx, doc in
-                                    LineMark(x: .value("Session", idx + 1), y: .value("Score", doc.scores.overall), series: .value("M", "総合スコア"))
+                                    LineMark(x: .value("Session", idx + 1), y: .value("Score", Double(doc.scores.overall)), series: .value("M", "総合スコア"))
                                         .foregroundStyle(cyan)
                                     LineMark(x: .value("Session", idx + 1), y: .value("LookUp", doc.summary.look_up_ratio * 100.0), series: .value("M", "ルックアップ%"))
                                         .foregroundStyle(green)
