@@ -1,0 +1,17 @@
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+_site/
+build/
+build_ipa/
+DerivedData*/
+.build/
+*.xcodeproj/
+*.xcworkspace/
+*.ipa
+*.ipa.sha256
+.spm-packages/
+node_modules/
+*.task
+.env

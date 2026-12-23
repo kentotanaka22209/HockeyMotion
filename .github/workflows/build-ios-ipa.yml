@@ -1,0 +1,129 @@
+name: Build iOS & iPadOS IPA
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Test HockeyMotionCore & Build Universal IPA
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Run HockeyMotionCore Swift unit tests
+        working-directory: ios
+        run: swift test
+
+      - name: Install XcodeGen & generate Xcode project
+        working-directory: ios
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+
+      - name: Build Universal iOS & iPadOS App (Release, Unsigned)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project HockeyMotion.xcodeproj \
+            -scheme HockeyMotion \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedDataIOS" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            | tee "$RUNNER_TEMP/xcodebuild.log" | tail -n 120
+          APP_PATH="$RUNNER_TEMP/DerivedDataIOS/Build/Products/Release-iphoneos/HockeyMotion.app"
+          if [ ! -d "$APP_PATH" ]; then
+            grep -E "error:|fatal error:|FAILED" "$RUNNER_TEMP/xcodebuild.log" | head -n 60 || true
+            exit 1
+          fi
+
+      - name: Verify bundled assets, ad-hoc sign, and package IPA
+        working-directory: ios
+        run: |
+          APP_PATH="$RUNNER_TEMP/DerivedDataIOS/Build/Products/Release-iphoneos/HockeyMotion.app"
+          echo "=== Bundled resources check ==="
+          find "$APP_PATH" -maxdepth 3 \( -name "*.mp4" -o -name "biomechanics_rules.json" -o -name "manifest.json" \) | sort
+          find "$APP_PATH" -name "pro_stride_side.mp4" | grep -q "pro_stride_side.mp4"
+          find "$APP_PATH" -name "biomechanics_rules.json" | grep -q "biomechanics_rules.json"
+
+          codesign --force --sign - \
+            --entitlements App/HockeyMotion.entitlements \
+            --timestamp=none \
+            "$APP_PATH"
+
+          echo "=== Embedded entitlements ==="
+          ENT_XML=$(codesign -d --entitlements - --xml "$APP_PATH")
+          echo "$ENT_XML"
+          echo "$ENT_XML" | grep -q "com.apple.developer.kernel.increased-memory-limit"
+
+          rm -rf build_ipa "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa" "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa.sha256"
+          mkdir -p build_ipa/Payload
+          cp -R "$APP_PATH" build_ipa/Payload/HockeyMotion.app
+          (
+            cd build_ipa
+            ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa"
+          )
+          ls -lh "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa"
+          shasum -a 256 "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa" > "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa.sha256"
+          cat "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa.sha256"
+
+      - name: Upload IPA to GitHub Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: HockeyMotion-iOS-iPadOS-IPA
+          path: |
+            HockeyMotion-unsigned.ipa
+            HockeyMotion-unsigned.ipa.sha256
+          retention-days: 90
+
+      - name: Publish / Update Latest GitHub Release with IPA
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.0"
+          TITLE="HockeyMotion for iOS & iPadOS ($TAG)"
+          NOTES=$(cat <<'EOF'
+          Universal **iOS 18+ / iPadOS 18+** ネイティブ動作解析アプリ（`SwiftUI` + Apple `Vision` / `AVFoundation` / `Charts`、外部依存ゼロ）。
+
+          ### 主な機能
+          - 🎥 **6種目自動判定 & 実写比較**（ストライド / クロスオーバー / ハンドリング / リストショット / スラップショット / スイープパス）
+          - ⚡ **ライブ練習モード**（日本語音声コーチ・全画面ネオン枠・ヘッドアップ連続記録・ワースト3自動リプレイ）
+          - ⭐ **実写プロお手本6本同梱** + **1タップ端末内プロ動画登録**
+          - 🎬 **compare.mp4 端末内書き出し** & カメラロール保存
+          - 📈 **100点総合スコア・5軸レーダー・成長トレンドグラフ** & `.hymotion.json` AirDrop/Files 共有（＋任意GitHub同期）
+
+          ### インストール方法（`HockeyMotion-unsigned.ipa`）
+          - **SideStore / AltStore / Sideloadly / Feather / TrollStore** でサイドロードしてご使用ください。
+          - Web版 PWA: https://kentotanaka22209.github.io/HockeyMotion/
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" HockeyMotion-unsigned.ipa HockeyMotion-unsigned.ipa.sha256 --clobber
+          else
+            gh release create "$TAG" HockeyMotion-unsigned.ipa HockeyMotion-unsigned.ipa.sha256 \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi

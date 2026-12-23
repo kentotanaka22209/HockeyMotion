@@ -1,0 +1,271 @@
+{
+  "schema_version": "hymotion-rules-v2",
+  "default_thresholds": {
+    "head_down_pitch": 0.18,
+    "alert_knee_angle_deg": 122.0,
+    "alert_cooldown_sec": 2.5
+  },
+  "axis_labels": {
+    "stance": "姿勢・膝曲げ",
+    "rom_power": "可動域・体重移動",
+    "vision": "ヘッドアップ視野",
+    "tempo_release": "テンポ・リリース",
+    "stability": "体幹安定性"
+  },
+  "metric_labels": {
+    "avg_knee_angle": { "label": "平均膝屈曲角", "unit": "°", "lower_better": true },
+    "min_knee_angle": { "label": "最深膝屈曲角", "unit": "°", "lower_better": true },
+    "avg_torso_lean_deg": { "label": "平均上体前傾角", "unit": "°", "lower_better": false },
+    "hip_vertical_std": { "label": "重心上下ブレ", "unit": "TL", "lower_better": true },
+    "stride_symmetry_pct": { "label": "左右対称性", "unit": "%", "lower_better": false },
+    "avg_shin_angle_deg": { "label": "平均すね傾き", "unit": "°", "lower_better": false },
+    "look_up_ratio": { "label": "ルックアップ率", "unit": "%", "is_ratio": true, "lower_better": false },
+    "avg_hand_spacing": { "label": "ハンドスペース", "unit": "TL", "lower_better": false },
+    "puck_zone_width": { "label": "パック可動幅", "unit": "TL", "lower_better": false },
+    "dribble_hz": { "label": "切り返しテンポ", "unit": "Hz", "lower_better": false },
+    "weight_transfer_vel": { "label": "体重移動速度", "unit": "TL/s", "lower_better": false },
+    "top_hand_extension": { "label": "トップハンド伸展", "unit": "TL", "lower_better": false },
+    "release_knee_angle": { "label": "リリース膝角", "unit": "°", "lower_better": true },
+    "release_torso_lean_deg": { "label": "リリース前傾角", "unit": "°", "lower_better": false },
+    "quick_release_ms": { "label": "クイックリリース", "unit": "ms", "lower_better": true },
+    "release_head_up_ratio": { "label": "リリース視野率", "unit": "%", "is_ratio": true, "lower_better": false }
+  },
+  "techniques": {
+    "forward_stride": {
+      "label": "フォワードストライド",
+      "short_label": "ストライド",
+      "category": "skating",
+      "required_angle": "side",
+      "default_pro_id": "pro_stride_side",
+      "score_weights": { "stance": 0.28, "rom_power": 0.24, "vision": 0.14, "tempo_release": 0.16, "stability": 0.18 },
+      "checks": [
+        {
+          "metric": "avg_knee_angle",
+          "mode": "delta_from_pro",
+          "warn_delta": 10.0,
+          "bad_delta": 18.0,
+          "msg_high": "プロより膝が{delta:.1f}°浅いです。足首を曲げて重心を低く保ちましょう。"
+        },
+        {
+          "metric": "avg_torso_lean_deg",
+          "mode": "delta_from_pro",
+          "warn_delta": 10.0,
+          "bad_delta": 16.0,
+          "msg_low": "上体の前傾がプロより{abs_delta:.1f}°浅め。股関節から軽く前傾させて加速力を高めましょう。",
+          "msg_high": "上体がプロより{delta:.1f}°倒れすぎです。胸を少し起こして視界を確保しましょう。"
+        },
+        {
+          "metric": "hip_vertical_std",
+          "mode": "max_threshold",
+          "warn_value": 0.055,
+          "bad_value": 0.085,
+          "msg_high": "重心の上下ブレ（{mine:.3f}）が大きいです。低い高さを保ったまま横へ蹴り出しましょう。"
+        },
+        {
+          "metric": "stride_symmetry_pct",
+          "mode": "min_threshold",
+          "warn_value": 85.0,
+          "bad_value": 72.0,
+          "msg_low": "ストライドの左右対称性が{mine:.0f}%です。弱い側の押し切りを意識しましょう。"
+        }
+      ]
+    },
+    "crossover": {
+      "label": "クロスオーバー",
+      "short_label": "クロスオーバー",
+      "category": "skating",
+      "required_angle": "front",
+      "default_pro_id": "pro_crossover_front",
+      "score_weights": { "stance": 0.26, "rom_power": 0.22, "vision": 0.16, "tempo_release": 0.18, "stability": 0.18 },
+      "checks": [
+        {
+          "metric": "avg_knee_angle",
+          "mode": "delta_from_pro",
+          "warn_delta": 10.0,
+          "bad_delta": 18.0,
+          "msg_high": "クロス時に膝がプロより{delta:.1f}°立っています。内脚を深く曲げてエッジを噛ませましょう。"
+        },
+        {
+          "metric": "avg_shin_angle_deg",
+          "mode": "ratio_to_pro",
+          "warn_ratio": 0.78,
+          "bad_ratio": 0.60,
+          "msg_low": "すねの倒し角（エッジ角近似）がプロの{ratio_pct:.0f}%。足首と腰をターン内側へ倒しましょう。"
+        },
+        {
+          "metric": "look_up_ratio",
+          "mode": "min_threshold",
+          "warn_value": 0.80,
+          "bad_value": 0.62,
+          "msg_low": "ルックアップ率が{mine_pct:.0f}%です。ターン先の氷面・相手を見る習慣をつけましょう。"
+        },
+        {
+          "metric": "hip_vertical_std",
+          "mode": "max_threshold",
+          "warn_value": 0.060,
+          "bad_value": 0.090,
+          "msg_high": "クロスの切り返しで腰が上下に跳ねています（{mine:.3f}）。腰の高さを一定に保ちましょう。"
+        }
+      ]
+    },
+    "stickhandling": {
+      "label": "スティックハンドリング",
+      "short_label": "ハンドリング",
+      "category": "handling",
+      "required_angle": "front",
+      "default_pro_id": "pro_handling_front",
+      "score_weights": { "stance": 0.20, "rom_power": 0.24, "vision": 0.26, "tempo_release": 0.18, "stability": 0.12 },
+      "checks": [
+        {
+          "metric": "look_up_ratio",
+          "mode": "min_threshold",
+          "warn_value": 0.80,
+          "bad_value": 0.60,
+          "msg_low": "ルックアップ率が{mine_pct:.0f}%（目標80%以上）。周辺視野でパックを感じて顔を起こしましょう。"
+        },
+        {
+          "metric": "avg_knee_angle",
+          "mode": "delta_from_pro",
+          "warn_delta": 12.0,
+          "bad_delta": 20.0,
+          "msg_high": "プロより膝の曲げが約{delta:.1f}°浅いです。アスレチックスタンスを保ちましょう。"
+        },
+        {
+          "metric": "puck_zone_width",
+          "mode": "ratio_to_pro",
+          "warn_ratio": 0.80,
+          "bad_ratio": 0.60,
+          "msg_low": "パック可動幅がプロの{ratio_pct:.0f}%です。トップハンド主導でもう少し広く運びましょう。"
+        },
+        {
+          "metric": "dribble_hz",
+          "mode": "ratio_to_pro",
+          "warn_ratio": 0.78,
+          "bad_ratio": 0.58,
+          "msg_low": "切り返しテンポ（{mine:.1f}Hz）がプロの{ratio_pct:.0f}%。手首のロールを軽く速くしましょう。"
+        }
+      ]
+    },
+    "wrist_shot": {
+      "label": "リストショット",
+      "short_label": "リストショット",
+      "category": "shooting",
+      "required_angle": "side",
+      "default_pro_id": "pro_wrist_shot_side",
+      "score_weights": { "stance": 0.20, "rom_power": 0.26, "vision": 0.18, "tempo_release": 0.24, "stability": 0.12 },
+      "checks": [
+        {
+          "metric": "quick_release_ms",
+          "mode": "delta_from_pro",
+          "warn_delta": 75.0,
+          "bad_delta": 140.0,
+          "msg_high": "タメ〜リリースに{mine:.0f}ms（プロ比+{delta:.0f}ms）。トップハンドを前に出して素早く引き抜きましょう。"
+        },
+        {
+          "metric": "weight_transfer_vel",
+          "mode": "ratio_to_pro",
+          "warn_ratio": 0.80,
+          "bad_ratio": 0.60,
+          "msg_low": "体重移動速度がプロの{ratio_pct:.0f}%です。後ろ足から前足への重心移動をより鋭くしましょう。"
+        },
+        {
+          "metric": "top_hand_extension",
+          "mode": "ratio_to_pro",
+          "warn_ratio": 0.84,
+          "bad_ratio": 0.68,
+          "msg_low": "トップハンドの伸展がプロの{ratio_pct:.0f}%。胸の前へしっかり押し出してから手前へ引きましょう。"
+        },
+        {
+          "metric": "release_head_up_ratio",
+          "mode": "min_threshold",
+          "warn_value": 0.82,
+          "bad_value": 0.62,
+          "msg_low": "リリース前後の視野率が{mine_pct:.0f}%。打つ瞬間にターゲット（ゴールの空き）を見ましょう。"
+        },
+        {
+          "metric": "release_knee_angle",
+          "mode": "delta_from_pro",
+          "warn_delta": 12.0,
+          "bad_delta": 20.0,
+          "msg_high": "リリース時の膝角がプロより{delta:.1f}°浅いです。下半身のバネを使ってフレックスを利かせましょう。"
+        }
+      ]
+    },
+    "slap_shot": {
+      "label": "スラップショット",
+      "short_label": "スラップショット",
+      "category": "shooting",
+      "required_angle": "front",
+      "default_pro_id": "pro_slap_shot_front",
+      "score_weights": { "stance": 0.20, "rom_power": 0.28, "vision": 0.14, "tempo_release": 0.22, "stability": 0.16 },
+      "checks": [
+        {
+          "metric": "weight_transfer_vel",
+          "mode": "ratio_to_pro",
+          "warn_ratio": 0.80,
+          "bad_ratio": 0.60,
+          "msg_low": "スイング時の体重移動速度がプロの{ratio_pct:.0f}%。体幹の回転と踏み込みを連動させましょう。"
+        },
+        {
+          "metric": "quick_release_ms",
+          "mode": "delta_from_pro",
+          "warn_delta": 90.0,
+          "bad_delta": 160.0,
+          "msg_high": "テイクバック〜リリースに{mine:.0f}ms（プロ比+{delta:.0f}ms）。バックスイングをコンパクトに保ちましょう。"
+        },
+        {
+          "metric": "release_knee_angle",
+          "mode": "delta_from_pro",
+          "warn_delta": 12.0,
+          "bad_delta": 20.0,
+          "msg_high": "インパクト時の膝がプロより{delta:.1f}°立っています。パック手前を叩くために腰を落としましょう。"
+        },
+        {
+          "metric": "release_head_up_ratio",
+          "mode": "min_threshold",
+          "warn_value": 0.72,
+          "bad_value": 0.50,
+          "msg_low": "リリース前後のルックアップ率が{mine_pct:.0f}%。振り抜き後に素早くコースを確認しましょう。"
+        }
+      ]
+    },
+    "sweep_pass": {
+      "label": "スイープパス",
+      "short_label": "スイープパス",
+      "category": "passing",
+      "required_angle": "front",
+      "default_pro_id": "pro_sweep_pass_front",
+      "score_weights": { "stance": 0.18, "rom_power": 0.22, "vision": 0.26, "tempo_release": 0.20, "stability": 0.14 },
+      "checks": [
+        {
+          "metric": "release_head_up_ratio",
+          "mode": "min_threshold",
+          "warn_value": 0.85,
+          "bad_value": 0.65,
+          "msg_low": "パス前後の視野率が{mine_pct:.0f}%です。味方の位置を見ながら押し出す意識を高めましょう。"
+        },
+        {
+          "metric": "top_hand_extension",
+          "mode": "ratio_to_pro",
+          "warn_ratio": 0.84,
+          "bad_ratio": 0.68,
+          "msg_low": "トップハンド伸展がプロの{ratio_pct:.0f}%。ブレードをターゲット方向へ低く長くフォローしましょう。"
+        },
+        {
+          "metric": "quick_release_ms",
+          "mode": "delta_from_pro",
+          "warn_delta": 80.0,
+          "bad_delta": 150.0,
+          "msg_high": "パスリリースまで{mine:.0f}ms（プロ比+{delta:.0f}ms）。タメを最小限にして相手に読まれないパスにしましょう。"
+        },
+        {
+          "metric": "weight_transfer_vel",
+          "mode": "ratio_to_pro",
+          "warn_ratio": 0.78,
+          "bad_ratio": 0.58,
+          "msg_low": "パス時の体重移動がプロの{ratio_pct:.0f}%。足裏全体で滑らかな体重移動を作りましょう。"
+        }
+      ]
+    }
+  }
+}

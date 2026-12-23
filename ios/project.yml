@@ -1,0 +1,52 @@
+name: HockeyMotion
+options:
+  bundleIdPrefix: com.kentotanaka
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+
+packages:
+  HockeyMotionCore:
+    path: .
+
+targets:
+  HockeyMotion:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+          - HockeyMotion.entitlements
+      - path: ../shared/pro_library
+        type: folder
+        buildPhase: resources
+      - path: ../shared/rules
+        type: folder
+        buildPhase: resources
+    info:
+      path: App/Info.plist
+    entitlements:
+      path: App/HockeyMotion.entitlements
+      properties:
+        com.apple.developer.kernel.increased-memory-limit: true
+        com.apple.developer.kernel.extended-virtual-addressing: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kentotanaka.hockeymotion
+        PRODUCT_NAME: HockeyMotion
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_BITCODE: NO
+        CODE_SIGN_ENTITLEMENTS: App/HockeyMotion.entitlements
+    dependencies:
+      - package: HockeyMotionCore
+        product: HockeyMotionCore

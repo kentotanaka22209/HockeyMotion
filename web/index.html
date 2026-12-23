@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090d14" />
+  <title>HockeyMotion — ホッケー＆インライン動作解析</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="./icons/icon-192.png" alt="HockeyMotion" class="brand-icon" />
+      <div>
+        <div class="brand-title">HockeyMotion</div>
+        <div class="brand-sub">オンデバイス動作解析 ・ オフライン対応PWA</div>
+      </div>
+    </div>
+    <nav class="tab-nav" id="tabNav" aria-label="メインメニュー">
+      <button class="tab-btn active" data-tab="analyze" type="button">🎥 <span>解析</span></button>
+      <button class="tab-btn" data-tab="live" type="button">⚡ <span>ライブ練習</span></button>
+      <button class="tab-btn" data-tab="pro" type="button">⭐ <span>プロお手本</span></button>
+      <button class="tab-btn" data-tab="history" type="button">📈 <span>履歴・成長</span></button>
+    </nav>
+    <div class="topbar-actions">
+      <a class="pill-link" href="https://github.com/kentotanaka22209/HockeyMotion/releases/latest" target="_blank" rel="noopener">iOS版 IPA</a>
+      <button id="openCustomizerBtn" class="icon-btn" type="button" title="表示・閾値カスタマイズ">⚙️</button>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <!-- TAB 1: ANALYZE -->
+    <section id="tab-analyze" class="tab-panel active">
+      <div class="control-strip">
+        <div class="control-group">
+          <label class="btn btn-primary" for="mineVideoInput">
+            <span>📹 動画を選ぶ</span>
+            <input id="mineVideoInput" type="file" accept="video/*" hidden />
+          </label>
+          <button id="demoSampleBtn" class="btn btn-secondary" type="button">▶ サンプル実演を再生</button>
+        </div>
+
+        <div class="control-group">
+          <div class="chip-row" id="surfaceChips" role="group" aria-label="パック種別">
+            <button class="chip active" data-surface="auto" type="button">自動</button>
+            <button class="chip" data-surface="inline_green" type="button">緑ビスケット</button>
+            <button class="chip" data-surface="inline_orange" type="button">橙ボール</button>
+            <button class="chip" data-surface="ice_black" type="button">氷上黒パック</button>
+          </div>
+          <select id="proSelect" class="select-input" aria-label="比較対象プロお手本">
+            <option value="auto">プロ比較: 自動マッチング</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="progressBarWrap" class="progress-wrap hidden">
+        <div class="progress-meta">
+          <span id="progressStage">準備中...</span>
+          <span id="progressPct" class="num">0%</span>
+        </div>
+        <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+      </div>
+
+      <div class="analyze-grid">
+        <div class="card stage-card">
+          <div class="stage-toolbar">
+            <div class="seg-group" id="viewModeSeg">
+              <button class="seg-btn active" data-mode="sidebyside" type="button">Side-by-Side 実写</button>
+              <button class="seg-btn" data-mode="overlay" type="button">Overlay 重ね描き</button>
+              <button class="seg-btn" data-mode="skeleton" type="button">骨格フォーカス</button>
+            </div>
+            <div class="stage-toolbar-right">
+              <button id="relockBtn" class="btn btn-ghost" type="button">🎯 パック再ロック</button>
+              <button id="exportVideoBtn" class="btn btn-accent" type="button">🎬 比較MP4書き出し</button>
+            </div>
+          </div>
+
+          <div id="relockBanner" class="banner-info hidden">
+            動画上のパック（またはボール）を1回タップすると、その色と位置から前後フレームを即座に再追跡します。
+          </div>
+
+          <div id="stageContainer" class="stage-container mode-sidebyside">
+            <canvas id="stageCanvas" width="1280" height="540"></canvas>
+            <div id="stageEmpty" class="stage-empty">
+              <div class="stage-empty-title">動画を1タップで選択、またはサンプル実演を再生</div>
+              <div class="muted">全6種目（ストライド / クロスオーバー / ハンドリング / リストショット / スラップショット / スイープパス）を自動判定し、プロ実写＋骨格とDTW同期比較します。</div>
+            </div>
+          </div>
+          <!-- Hidden synced video decoders -->
+          <video id="mineVideoEl" muted playsinline preload="auto" crossorigin="anonymous" class="hidden-video"></video>
+          <video id="proVideoEl" muted playsinline preload="auto" crossorigin="anonymous" class="hidden-video"></video>
+
+          <div class="player-bar">
+            <button id="playPauseBtn" class="icon-btn" type="button" aria-label="再生/停止">▶</button>
+            <button id="prevFrameBtn" class="icon-btn" type="button" title="1フレーム戻る">-1F</button>
+            <input id="timelineSlider" type="range" min="0" max="100" value="0" class="slider-main" />
+            <button id="nextFrameBtn" class="icon-btn" type="button" title="1フレーム進む">+1F</button>
+            <span id="frameLabel" class="num muted">0 / 0</span>
+          </div>
+
+          <div class="player-subbar">
+            <div class="chip-row" id="speedChips">
+              <button class="chip" data-speed="0.25" type="button">0.25x</button>
+              <button class="chip" data-speed="0.5" type="button">0.5x</button>
+              <button class="chip active" data-speed="1" type="button">1.0x</button>
+            </div>
+            <label class="offset-ctrl">
+              <span>DTW微調整</span>
+              <input id="offsetSlider" type="range" min="-30" max="30" value="0" />
+              <span id="offsetVal" class="num">0F</span>
+            </label>
+            <div class="legend-inline">
+              <span class="dot mine"></span>自分
+              <span class="dot pro"></span>プロ
+              <span class="dot puck"></span>パック
+            </div>
+          </div>
+
+          <div class="event-pin-wrap">
+            <div class="sub-label">重要シーン自動頭出しピン</div>
+            <div id="eventPinRow" class="event-pin-row">
+              <span class="muted small">解析完了後に「タメ開始・リリース・最深スタンス・ヘッドダウン」ピンが表示されます</span>
+            </div>
+          </div>
+        </div>
+
+        <aside class="dashboard-col">
+          <div class="card score-card">
+            <div class="card-head">
+              <h3>総合フォームスコア &amp; 5軸評価</h3>
+              <span id="detectedBadge" class="badge info">未解析</span>
+            </div>
+            <div class="score-layout">
+              <div class="score-ring-wrap">
+                <svg viewBox="0 0 120 120" class="score-ring">
+                  <circle cx="60" cy="60" r="50" class="ring-bg" />
+                  <circle id="scoreRingArc" cx="60" cy="60" r="50" class="ring-fg" stroke-dasharray="314.16" stroke-dashoffset="314.16" />
+                </svg>
+                <div class="score-ring-text">
+                  <div id="overallScoreVal" class="score-num num">--</div>
+                  <div class="muted small">/ 100</div>
+                </div>
+              </div>
+              <canvas id="radarCanvas" width="240" height="220" class="radar-canvas"></canvas>
+            </div>
+            <div id="kpiGrid" class="kpi-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>改善フィードバック（タップで該当フレームへ）</h3>
+            </div>
+            <div id="diffsList" class="diffs-list">
+              <div class="empty-note">解析を実行すると、プロお手本との差分診断カードが重要度順に表示されます。</div>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-head">
+          <h3>時系列波形グラフ（自分 vs プロ・同期カーソル付き）</h3>
+          <div class="chip-row" id="chartMetricChips">
+            <button class="chip active" data-metric="knee" type="button">膝屈曲角</button>
+            <button class="chip" data-metric="lean" type="button">上体前傾</button>
+            <button class="chip" data-metric="head" type="button">顔ピッチ</button>
+            <button class="chip" data-metric="puck_x" type="button">パックX軌道</button>
+            <button class="chip" data-metric="wrist_vel" type="button">手首速度</button>
+          </div>
+        </div>
+        <canvas id="waveCanvas" width="1100" height="210" class="wave-canvas"></canvas>
+      </div>
+    </section>
+
+    <!-- TAB 2: LIVE COACH -->
+    <section id="tab-live" class="tab-panel">
+      <div class="control-strip">
+        <div class="control-group">
+          <button id="liveStartBtn" class="btn btn-primary" type="button">📷 カメラ開始</button>
+          <button id="liveDemoBtn" class="btn btn-secondary" type="button">▶ デモ映像で試す</button>
+          <button id="liveStopBtn" class="btn btn-danger" type="button" disabled>■ ストップ</button>
+          <button id="liveFlipBtn" class="btn btn-ghost" type="button">🔄 カメラ切替</button>
+        </div>
+        <div class="control-group">
+          <select id="liveDrillSelect" class="select-input">
+            <option value="handling">ドリル: ハンドリング視野</option>
+            <option value="stance">ドリル: 低いスタンス維持</option>
+            <option value="shot">ドリル: シュート素振り</option>
+          </select>
+          <label class="toggle-inline"><input id="liveVoiceToggle" type="checkbox" checked /> 音声＆ビープ</label>
+        </div>
+      </div>
+
+      <div id="liveStage" class="live-stage" data-glow="idle">
+        <video id="liveVideoEl" muted playsinline class="hidden-video"></video>
+        <canvas id="liveCanvas" width="640" height="480"></canvas>
+        <div class="live-hud-top">
+          <div id="liveStatusText" class="live-status-pill">待機中 — 「カメラ開始」または「デモ映像で試す」</div>
+        </div>
+        <div class="live-hud-bottom">
+          <div class="live-kpi">
+            <span class="live-kpi-label">膝屈曲角</span>
+            <strong id="liveKneeVal" class="num">--°</strong>
+          </div>
+          <div class="live-kpi">
+            <span class="live-kpi-label">視野状態</span>
+            <strong id="liveHeadVal">READY</strong>
+          </div>
+          <div class="live-kpi">
+            <span class="live-kpi-label">連続ヘッドアップ</span>
+            <strong id="liveStreakVal" class="num">0.0s</strong>
+          </div>
+          <div class="live-kpi">
+            <span class="live-kpi-label">自己ベスト</span>
+            <strong id="liveBestStreakVal" class="num">0.0s</strong>
+          </div>
+          <div class="live-kpi">
+            <span class="live-kpi-label">切り返し数</span>
+            <strong id="liveRepVal" class="num">0</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>自動キャプチャ：ワースト3瞬間リプレイ</h3>
+          <span class="muted small">練習停止後にも自動表示されます</span>
+        </div>
+        <div id="liveWorstList" class="worst-grid">
+          <div class="empty-note">練習中にヘッドダウンや腰高が検出されると、ワースト3瞬間が自動でここに記録されます。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PRO LIBRARY -->
+    <section id="tab-pro" class="tab-panel">
+      <div class="card pro-register-card">
+        <div>
+          <h2>＋ 自分のプロお手本動画を1タップ登録</h2>
+          <p class="muted">YouTube保存動画やコーチの動画をローカル選択するだけで、Colabなしに端末内で骨格抽出し、実写＋JSONのお手本としてIndexedDBへ保存します。</p>
+        </div>
+        <div class="pro-register-controls">
+          <input id="proTitleInput" type="text" class="text-input" placeholder="お手本タイトル（例: McDavid クロスオーバー）" />
+          <select id="proTechOverride" class="select-input">
+            <option value="auto">種目: 自動判定</option>
+            <option value="forward_stride">フォワードストライド</option>
+            <option value="crossover">クロスオーバー</option>
+            <option value="stickhandling">スティックハンドリング</option>
+            <option value="wrist_shot">リストショット</option>
+            <option value="slap_shot">スラップショット</option>
+            <option value="sweep_pass">スイープパス</option>
+          </select>
+          <label class="btn btn-primary" for="proVideoInput">
+            <span>⭐ 動画を選んで登録</span>
+            <input id="proVideoInput" type="file" accept="video/*" hidden />
+          </label>
+        </div>
+        <div id="proImportStatus" class="muted small"></div>
+      </div>
+
+      <div id="proGrid" class="pro-grid"></div>
+    </section>
+
+    <!-- TAB 4: HISTORY & SYNC -->
+    <section id="tab-history" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <h3>成長トレンド（スコア・膝角・ルックアップ推移）</h3>
+          <div class="control-group">
+            <button id="exportJsonBtn" class="btn btn-secondary" type="button">⬇ JSON出力</button>
+            <label class="btn btn-ghost" for="importJsonInput">
+              <span>⬆ JSON読込</span>
+              <input id="importJsonInput" type="file" accept=".json" hidden />
+            </label>
+          </div>
+        </div>
+        <canvas id="growthCanvas" width="1100" height="220" class="wave-canvas"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>過去の練習ログ（「過去の自分」と即比較可能）</h3>
+          <span id="historyCount" class="badge info">0件</span>
+        </div>
+        <div id="historyList" class="history-list"></div>
+      </div>
+
+      <details class="card sync-details">
+        <summary>☁ オプション: GitHubクラウド同期（iPhone / iPad / PC間）</summary>
+        <p class="muted small">デフォルトは完全ローカル（アカウント不要）で動作します。GitHub Personal Access Token（repo権限）を設定した場合のみ、Contents API経由で履歴JSONを同期できます。トークンはブラウザの <code>localStorage</code> にのみ保存されます。</p>
+        <div class="sync-form">
+          <input id="syncRepoInput" class="text-input" placeholder="owner/repo" />
+          <input id="syncPathInput" class="text-input" placeholder="user_sync/history.json" />
+          <input id="syncTokenInput" class="text-input" type="password" placeholder="GitHub Token (任意)" />
+          <button id="syncSaveBtn" class="btn btn-ghost" type="button">設定保存</button>
+          <button id="syncPushBtn" class="btn btn-primary" type="button">↑ Push</button>
+          <button id="syncPullBtn" class="btn btn-secondary" type="button">↓ Pull</button>
+        </div>
+        <div id="syncStatus" class="muted small"></div>
+      </details>
+    </section>
+  </main>
+
+  <!-- Customizer Modal Drawer -->
+  <div id="customizerModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="custTitle">
+    <div class="modal-backdrop" id="closeCustomizerBackdrop"></div>
+    <div class="modal-card">
+      <div class="card-head">
+        <h3 id="custTitle">表示・閾値カスタマイズ</h3>
+        <button id="closeCustomizerBtn" class="icon-btn" type="button">✕</button>
+      </div>
+      <div class="cust-grid">
+        <label class="toggle-row"><span>自分の骨格を表示</span><input id="optShowMineSkel" type="checkbox" checked /></label>
+        <label class="toggle-row"><span>プロの骨格を表示</span><input id="optShowProSkel" type="checkbox" checked /></label>
+        <label class="toggle-row"><span>スティック＆ブレードを表示</span><input id="optShowStick" type="checkbox" checked /></label>
+        <label class="toggle-row"><span>パック軌跡トレイルを表示</span><input id="optShowTrail" type="checkbox" checked /></label>
+        <label class="range-row">
+          <span>ヘッドダウン判定閾値 <strong id="optPitchVal" class="num">0.18</strong></span>
+          <input id="optPitchSlider" type="range" min="0.08" max="0.35" step="0.01" value="0.18" />
+        </label>
+        <label class="range-row">
+          <span>ライブ膝角アラート (°) <strong id="optKneeVal" class="num">122°</strong></span>
+          <input id="optKneeSlider" type="range" min="100" max="150" step="1" value="122" />
+        </label>
+        <label class="range-row">
+          <span>音声クールダウン (秒) <strong id="optCoolVal" class="num">2.5s</strong></span>
+          <input id="optCoolSlider" type="range" min="1.0" max="6.0" step="0.5" value="2.5" />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
