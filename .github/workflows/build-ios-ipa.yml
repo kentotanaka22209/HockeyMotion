@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build-ipa:
     name: Test HockeyMotionCore & Build Universal IPA
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
 
     steps:
