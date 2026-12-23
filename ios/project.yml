@@ -26,8 +26,6 @@ targets:
       - path: ../shared/rules
         type: folder
         buildPhase: resources
-    info:
-      path: App/Info.plist
     entitlements:
       path: App/HockeyMotion.entitlements
       properties:
@@ -47,6 +45,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_BITCODE: NO
         CODE_SIGN_ENTITLEMENTS: App/HockeyMotion.entitlements
+        INFOPLIST_FILE: App/Info.plist
     dependencies:
       - package: HockeyMotionCore
         product: HockeyMotionCore
