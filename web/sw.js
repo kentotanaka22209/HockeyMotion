@@ -1,4 +1,4 @@
-const CACHE_NAME = "hockeymotion-v2-shell-2";
+const CACHE_NAME = "hockeymotion-v3-shell-1";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -46,7 +46,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok && req.url.startsWith(self.location.origin)) {
+          if (res.ok || res.type === "opaque") {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
           }
@@ -62,7 +62,7 @@ self.addEventListener("fetch", (event) => {
       if (cached) return cached;
       return fetch(req)
         .then((res) => {
-          if (res.ok && req.url.startsWith(self.location.origin)) {
+          if (res.ok || res.type === "opaque") {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
           }
