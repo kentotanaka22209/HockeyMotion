@@ -5,7 +5,7 @@ public struct AnalyzerSettings: Equatable {
     public var showProSkeleton = true
     public var showStickAndPuck = true
     public var headDownPitch: Double = 0.18
-    public var liveKneeAlertDeg: Double = 122.0
+    public var liveKneeAlertDeg: Double = 145.0
     public var voiceCooldownSec: Double = 2.5
 
     public init() {}
@@ -34,7 +34,7 @@ public struct CustomizerSheetView: View {
                     }
                     VStack(alignment: .leading) {
                         Text(String(format: "ライブ膝角アラート: %.0f°", settings.liveKneeAlertDeg))
-                        Slider(value: $settings.liveKneeAlertDeg, in: 100...150, step: 1)
+                        Slider(value: $settings.liveKneeAlertDeg, in: 100...165, step: 1)
                     }
                     VStack(alignment: .leading) {
                         Text(String(format: "音声クールダウン: %.1f秒", settings.voiceCooldownSec))

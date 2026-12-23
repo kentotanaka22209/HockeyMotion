@@ -7,8 +7,8 @@ public enum ScoringEngine {
         let leanRef = isShot ? summary.release_torso_lean_deg : summary.avg_torso_lean_deg
 
         let stance = MathHelpers.clamp(
-            100.0 - 1.8 * max(0.0, kneeRef - 110.0) - 0.9 * max(0.0, 92.0 - kneeRef) - 1.1 * max(0.0, abs(leanRef - 33.0) - 8.0),
-            30.0, 100.0
+            100.0 - 1.35 * max(0.0, kneeRef - 138.0) - 0.8 * max(0.0, 90.0 - kneeRef) - 0.9 * max(0.0, abs(leanRef - 26.0) - 14.0),
+            35.0, 100.0
         )
         let romPower: Double
         let vision: Double

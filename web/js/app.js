@@ -67,7 +67,7 @@ const state = {
     showStick: true,
     showTrail: true,
     headPitchThresh: 0.18,
-    kneeAlertThresh: 122,
+    kneeAlertThresh: 145,
     cooldownSec: 2.5,
   },
 };

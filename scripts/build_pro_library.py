@@ -271,7 +271,18 @@ def synth_athletic_pose(idx: int, total: int, w: int, h: int, tech: str, handed:
     return pts
 
 
-def extract_poses(video_path: Path, model_path: Path, tech: str, handed: str) -> Tuple[List[Dict[str, List[float]]], List[np.ndarray], int, int, float, int]:
+def angle_3d_deg(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
+    ba = a - b
+    bc = c - b
+    n1 = float(np.linalg.norm(ba))
+    n2 = float(np.linalg.norm(bc))
+    if n1 < 1e-5 or n2 < 1e-5:
+        return 145.0
+    cos_v = float(np.clip(np.dot(ba, bc) / (n1 * n2), -1.0, 1.0))
+    return math.degrees(math.acos(cos_v))
+
+
+def extract_poses(video_path: Path, model_path: Path, tech: str, handed: str) -> Tuple[List[Dict[str, List[float]]], List[Optional[Tuple[float, float]]], List[np.ndarray], int, int, float, int]:
     import mediapipe as mp
     from mediapipe.tasks import python as mp_python
     from mediapipe.tasks.python import vision
@@ -291,6 +302,7 @@ def extract_poses(video_path: Path, model_path: Path, tech: str, handed: str) ->
     )
 
     raw_poses: List[Optional[Dict[str, List[float]]]] = []
+    raw_knees_3d: List[Optional[Tuple[float, float]]] = []
     frames_bgr: List[np.ndarray] = []
     prev_center: Optional[Tuple[float, float]] = None
     last_ts = -1
@@ -313,9 +325,11 @@ def extract_poses(video_path: Path, model_path: Path, tech: str, handed: str) ->
             res = landmarker.detect_for_video(mp_img, ts_ms)
 
             best_pose = None
+            best_k3d = None
             best_score = -1e9
             best_center = None
-            for lms in res.pose_landmarks or []:
+            world_list = res.pose_world_landmarks or []
+            for p_idx, lms in enumerate(res.pose_landmarks or []):
                 lh, rh = lms[23], lms[24]
                 ls, rs = lms[11], lms[12]
                 cx = 0.5 * (lh.x + rh.x) * w
@@ -341,10 +355,24 @@ def extract_poses(video_path: Path, model_path: Path, tech: str, handed: str) ->
                         ]
                         for k, i in MP_MAP.items()
                     }
+                    if p_idx < len(world_list):
+                        wl = world_list[p_idx]
+                        lk3 = angle_3d_deg(
+                            np.array([wl[23].x, wl[23].y, wl[23].z]),
+                            np.array([wl[25].x, wl[25].y, wl[25].z]),
+                            np.array([wl[27].x, wl[27].y, wl[27].z]),
+                        )
+                        rk3 = angle_3d_deg(
+                            np.array([wl[24].x, wl[24].y, wl[24].z]),
+                            np.array([wl[26].x, wl[26].y, wl[26].z]),
+                            np.array([wl[28].x, wl[28].y, wl[28].z]),
+                        )
+                        best_k3d = (lk3, rk3)
             if best_pose is not None:
                 prev_center = best_center
                 detected_count += 1
             raw_poses.append(best_pose)
+            raw_knees_3d.append(best_k3d)
             idx += 1
 
     cap.release()
@@ -397,7 +425,32 @@ def extract_poses(video_path: Path, model_path: Path, tech: str, handed: str) ->
                 cur[k] = [round(x, 2), round(y, 2), round(pose[k][2], 3)]
             smoothed.append(cur)
 
-    return smoothed, frames_bgr, w, h, fps, detected_count
+    # Interpolate and EMA-smooth 3D knee angles
+    valid_k3 = [i for i, kv in enumerate(raw_knees_3d) if kv is not None]
+    smoothed_k3d: List[Optional[Tuple[float, float]]] = []
+    if valid_k3:
+        last_k: Optional[Tuple[float, float]] = None
+        for i in range(n):
+            kv = raw_knees_3d[i]
+            if kv is None:
+                prev_i = max([v for v in valid_k3 if v < i], default=None)
+                next_i = min([v for v in valid_k3 if v > i], default=None)
+                if prev_i is None:
+                    kv = raw_knees_3d[next_i]
+                elif next_i is None:
+                    kv = raw_knees_3d[prev_i]
+                else:
+                    a = (i - prev_i) / float(next_i - prev_i)
+                    p0, p1 = raw_knees_3d[prev_i], raw_knees_3d[next_i]  # type: ignore[misc]
+                    kv = (p0[0] * (1 - a) + p1[0] * a, p0[1] * (1 - a) + p1[1] * a)  # type: ignore[index]
+            if last_k is not None and kv is not None:
+                kv = (last_k[0] * 0.55 + kv[0] * 0.45, last_k[1] * 0.55 + kv[1] * 0.45)
+            last_k = kv
+            smoothed_k3d.append(kv)
+    else:
+        smoothed_k3d = [None] * n
+
+    return smoothed, smoothed_k3d, frames_bgr, w, h, fps, detected_count
 
 
 def estimate_stick_and_puck(poses: List[Dict[str, List[float]]], frames_bgr: List[np.ndarray], surface_preset: str, handed: str, w: int, h: int) -> List[Dict[str, List[float]]]:
@@ -496,18 +549,35 @@ def clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
 
-def build_hymotion_json(spec: Dict, poses: List[Dict[str, List[float]]], tracks: List[Dict[str, List[float]]], w: int, h: int, fps: float, rules: Dict) -> Dict:
+def build_hymotion_json(
+    spec: Dict,
+    poses: List[Dict[str, List[float]]],
+    knees_3d: List[Optional[Tuple[float, float]]],
+    tracks: List[Dict[str, List[float]]],
+    w: int,
+    h: int,
+    fps: float,
+    rules: Dict,
+) -> Dict:
     n = len(poses)
     tech = spec["technique"]
     head_thresh = float(rules["default_thresholds"]["head_down_pitch"])
     frames_out = []
 
+    raw_tls = []
+    for p in poses:
+        lh = np.array(p["l_hip"][:2], dtype=np.float64)
+        rh = np.array(p["r_hip"][:2], dtype=np.float64)
+        ls = np.array(p["l_shoulder"][:2], dtype=np.float64)
+        rs = np.array(p["r_shoulder"][:2], dtype=np.float64)
+        raw_tls.append(max(12.0, float(np.linalg.norm(0.5 * (ls + rs) - 0.5 * (lh + rh)))))
+    med_tl = max(16.0, float(np.median(raw_tls))) if raw_tls else 100.0
+
     l_knees, r_knees, leans, shins, head_scores, hand_spacings = [], [], [], [], [], []
     hip_ys_px, hip_vels, wrist_vels, top_reaches, puck_xs = [], [], [], [], []
     l_exts, r_exts, head_downs = [], [], []
-    torso_lengths = []
 
-    prev_hip_norm = None
+    prev_hip_px = None
     prev_bot_wrist = None
 
     for i in range(n):
@@ -515,12 +585,8 @@ def build_hymotion_json(spec: Dict, poses: List[Dict[str, List[float]]], tracks:
         tr = tracks[i]
         lh = np.array(p["l_hip"][:2], dtype=np.float64)
         rh = np.array(p["r_hip"][:2], dtype=np.float64)
-        ls = np.array(p["l_shoulder"][:2], dtype=np.float64)
-        rs = np.array(p["r_shoulder"][:2], dtype=np.float64)
         hip_c = 0.5 * (lh + rh)
-        sh_c = 0.5 * (ls + rs)
-        tl = max(12.0, float(np.linalg.norm(sh_c - hip_c)))
-        torso_lengths.append(tl)
+        tl = clamp(raw_tls[i], 0.72 * med_tl, 1.35 * med_tl)
 
         pose_norm = {
             k: [round((p[k][0] - hip_c[0]) / tl, 4), round((p[k][1] - hip_c[1]) / tl, 4)]
@@ -531,8 +597,15 @@ def build_hymotion_json(spec: Dict, poses: List[Dict[str, List[float]]], tracks:
             for k in ["stick_top", "stick_mid", "blade_heel", "blade_toe", "puck"]
         }
 
-        lk = angle_deg(np.array(pose_norm["l_hip"]), np.array(pose_norm["l_knee"]), np.array(pose_norm["l_ankle"]))
-        rk = angle_deg(np.array(pose_norm["r_hip"]), np.array(pose_norm["r_knee"]), np.array(pose_norm["r_ankle"]))
+        lk_2d = angle_deg(np.array(pose_norm["l_hip"]), np.array(pose_norm["l_knee"]), np.array(pose_norm["l_ankle"]))
+        rk_2d = angle_deg(np.array(pose_norm["r_hip"]), np.array(pose_norm["r_knee"]), np.array(pose_norm["r_ankle"]))
+        k3 = knees_3d[i] if i < len(knees_3d) else None
+        if k3 is not None:
+            lk = min(lk_2d, float(k3[0]))
+            rk = min(rk_2d, float(k3[1]))
+        else:
+            lk, rk = lk_2d, rk_2d
+
         lean = angle_from_vertical_deg(np.array([0.5 * (pose_norm["l_shoulder"][0] + pose_norm["r_shoulder"][0]), 0.5 * (pose_norm["l_shoulder"][1] + pose_norm["r_shoulder"][1])]))
         l_shin = angle_from_vertical_deg(np.array(pose_norm["l_knee"]) - np.array(pose_norm["l_ankle"]))
         r_shin = angle_from_vertical_deg(np.array(pose_norm["r_knee"]) - np.array(pose_norm["r_ankle"]))
@@ -548,16 +621,15 @@ def build_hymotion_json(spec: Dict, poses: List[Dict[str, List[float]]], tracks:
         top_w = lw if lw[1] < rw[1] else rw
         bot_w = rw if lw[1] < rw[1] else lw
         sh_mid = 0.5 * (np.array(pose_norm["l_shoulder"]) + np.array(pose_norm["r_shoulder"]))
-        top_reach = float(np.linalg.norm(top_w - sh_mid))
+        top_reach = min(1.85, float(np.linalg.norm(top_w - sh_mid)))
 
-        hip_norm_global = np.array([hip_c[0] / tl, hip_c[1] / tl])
-        if prev_hip_norm is None:
+        if prev_hip_px is None:
             h_vel = 0.0
             w_vel = 0.0
         else:
-            h_vel = float(np.linalg.norm(hip_norm_global - prev_hip_norm) * fps)
-            w_vel = float(np.linalg.norm(bot_w - prev_bot_wrist) * fps)
-        prev_hip_norm = hip_norm_global
+            h_vel = min(6.0, float(np.linalg.norm(hip_c - prev_hip_px) / med_tl * fps))
+            w_vel = min(18.0, float(np.linalg.norm(bot_w - prev_bot_wrist) * fps))
+        prev_hip_px = hip_c
         prev_bot_wrist = bot_w
 
         px = float(tracks_norm["puck"][0])
@@ -600,7 +672,6 @@ def build_hymotion_json(spec: Dict, poses: List[Dict[str, List[float]]], tracks:
             },
         })
 
-    med_tl = float(np.median(torso_lengths)) if torso_lengths else 100.0
     hip_arr = np.array(hip_ys_px) / med_tl
     win = max(5, int(round(fps)))
     kernel = np.ones(win) / win
@@ -649,8 +720,10 @@ def build_hymotion_json(spec: Dict, poses: List[Dict[str, List[float]]], tracks:
             load_idx = j
             break
 
-    wt_vel = float(np.max(hip_vels[load_idx : release_idx + 1])) if release_idx >= load_idx else 0.0
-    th_ext = float(np.max(top_reaches[load_idx : min(n, release_idx + int(round(0.15 * fps)) + 1)]))
+    wt_slice = hip_vels[load_idx : release_idx + 1]
+    th_slice = top_reaches[load_idx : min(n, release_idx + int(round(0.15 * fps)) + 1)]
+    wt_vel = float(np.percentile(wt_slice, 95)) if wt_slice else 0.0
+    th_ext = float(np.percentile(th_slice, 95)) if th_slice else 0.0
     rel_knee = float(min(l_knees[release_idx], r_knees[release_idx]))
     rel_lean = float(leans[release_idx])
     qr_ms = float(1000.0 * max(1, release_idx - load_idx) / fps)
@@ -681,7 +754,7 @@ def build_hymotion_json(spec: Dict, poses: List[Dict[str, List[float]]], tracks:
     is_shot = tech in ("wrist_shot", "slap_shot", "sweep_pass")
     knee_ref = rel_knee if is_shot else avg_knee
     lean_ref = rel_lean if is_shot else avg_lean
-    stance_s = clamp(100.0 - 1.8 * max(0.0, knee_ref - 110.0) - 0.9 * max(0.0, 92.0 - knee_ref) - 1.1 * max(0.0, abs(lean_ref - 33.0) - 8.0), 30.0, 100.0)
+    stance_s = clamp(100.0 - 1.35 * max(0.0, knee_ref - 138.0) - 0.8 * max(0.0, 90.0 - knee_ref) - 0.9 * max(0.0, abs(lean_ref - 26.0) - 14.0), 35.0, 100.0)
     if is_shot:
         rom_s = clamp(0.55 * min(100.0, 100.0 * wt_vel / 1.35) + 0.45 * min(100.0, 100.0 * th_ext / 0.90), 30.0, 100.0)
         vis_s = clamp(100.0 * (0.4 * look_up + 0.6 * rel_head_up), 25.0, 100.0)
@@ -774,9 +847,9 @@ def main() -> None:
         dst_json = OUT_DIR / f"{spec['id']}.json"
         print(f"Processing {spec['id']} ({spec['technique']}) from {spec['source']} [{spec['start']}s +{spec['duration']}s]...")
         transcode_clip(ffmpeg, src, dst_mp4, spec["start"], spec["duration"])
-        poses, frames_bgr, w, h, fps, det = extract_poses(dst_mp4, model_path, spec["technique"], spec["handedness"])
+        poses, knees_3d, frames_bgr, w, h, fps, det = extract_poses(dst_mp4, model_path, spec["technique"], spec["handedness"])
         tracks = estimate_stick_and_puck(poses, frames_bgr, spec["surface_preset"], spec["handedness"], w, h)
-        doc = build_hymotion_json(spec, poses, tracks, w, h, fps, rules)
+        doc = build_hymotion_json(spec, poses, knees_3d, tracks, w, h, fps, rules)
         dst_json.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
         manifest_items.append({

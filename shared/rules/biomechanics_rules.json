@@ -2,7 +2,7 @@
   "schema_version": "hymotion-rules-v2",
   "default_thresholds": {
     "head_down_pitch": 0.18,
-    "alert_knee_angle_deg": 122.0,
+    "alert_knee_angle_deg": 145.0,
     "alert_cooldown_sec": 2.5
   },
   "axis_labels": {

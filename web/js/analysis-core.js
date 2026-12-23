@@ -816,7 +816,14 @@ export function normalizeAndComputeMetrics(poseFramesPx, stickFramesPx, puckTrac
   const rExts = [];
   const torsos = [];
 
-  let prevHipGlobal = null;
+  const rawTorsos = poseFramesPx.map((p) => {
+    const hipC = [0.5 * (p.l_hip[0] + p.r_hip[0]), 0.5 * (p.l_hip[1] + p.r_hip[1])];
+    const shC = [0.5 * (p.l_shoulder[0] + p.r_shoulder[0]), 0.5 * (p.l_shoulder[1] + p.r_shoulder[1])];
+    return Math.max(12, dist2D(hipC, shC));
+  });
+  const medTorso = Math.max(16, median(rawTorsos));
+
+  let prevHipPx = null;
   let prevBotW = null;
 
   for (let i = 0; i < n; i++) {
@@ -825,7 +832,18 @@ export function normalizeAndComputeMetrics(poseFramesPx, stickFramesPx, puckTrac
       ...(stickFramesPx?.[i] || estimateStickPoints(posePx)),
       puck: puckTracksPx?.[i] || [posePx.r_ankle[0] + 15, posePx.r_ankle[1] + 4, 0.4],
     };
-    const { poseNorm, tracksNorm, hipC, torso } = normalizeFrame(posePx, trPx, mirrorX);
+    const { poseNorm: rawNorm, tracksNorm: rawTrNorm, hipC } = normalizeFrame(posePx, trPx, mirrorX);
+    const rawTl = rawTorsos[i];
+    const torso = clamp(rawTl, 0.72 * medTorso, 1.35 * medTorso);
+    const rescale = rawTl / torso;
+    const poseNorm = {};
+    for (const k of Object.keys(rawNorm)) {
+      poseNorm[k] = [Number((rawNorm[k][0] * rescale).toFixed(4)), Number((rawNorm[k][1] * rescale).toFixed(4))];
+    }
+    const tracksNorm = {};
+    for (const k of Object.keys(rawTrNorm)) {
+      tracksNorm[k] = [Number((rawTrNorm[k][0] * rescale).toFixed(4)), Number((rawTrNorm[k][1] * rescale).toFixed(4))];
+    }
     torsos.push(torso);
 
     const lk = angleDeg(poseNorm.l_hip, poseNorm.l_knee, poseNorm.l_ankle);
@@ -845,12 +863,11 @@ export function normalizeAndComputeMetrics(poseFramesPx, stickFramesPx, puckTrac
     const handSpacing = dist2D(lw, rw);
     const topW = lw[1] < rw[1] ? lw : rw;
     const botW = lw[1] < rw[1] ? rw : lw;
-    const topReach = dist2D(topW, shMid);
+    const topReach = Math.min(1.85, dist2D(topW, shMid));
 
-    const hipGlobal = [hipC[0] / torso, hipC[1] / torso];
-    const hipVel = prevHipGlobal ? dist2D(hipGlobal, prevHipGlobal) * fps : 0;
-    const wristVel = prevBotW ? dist2D(botW, prevBotW) * fps : 0;
-    prevHipGlobal = hipGlobal;
+    const hipVel = prevHipPx ? Math.min(6.0, (dist2D(hipC, prevHipPx) / medTorso) * fps) : 0;
+    const wristVel = prevBotW ? Math.min(18.0, dist2D(botW, prevBotW) * fps) : 0;
+    prevHipPx = hipC;
     prevBotW = botW;
 
     const puckX = tracksNorm.puck ? tracksNorm.puck[0] : 0;
@@ -894,7 +911,6 @@ export function normalizeAndComputeMetrics(poseFramesPx, stickFramesPx, puckTrac
     });
   }
 
-  const medTorso = median(torsos) || 100;
   const hipNormArr = hipYsPx.map((y) => y / medTorso);
   const trend = movingAverage(hipNormArr, Math.max(5, Math.round(fps)));
   const detrend = hipNormArr.map((v, i) => v - trend[i]);
@@ -942,9 +958,9 @@ export function normalizeAndComputeMetrics(poseFramesPx, stickFramesPx, puckTrac
   }
   const loadIdx = loadEv ? loadEv.frame : Math.max(0, relIdx - Math.round(0.28 * fps));
   const wtSlice = hipVels.slice(loadIdx, relIdx + 1);
-  const weightTransferVel = wtSlice.length ? Math.max(...wtSlice) : 0;
+  const weightTransferVel = wtSlice.length ? percentile(wtSlice, 95) : 0;
   const reachSlice = topReaches.slice(loadIdx, Math.min(n, relIdx + Math.round(0.15 * fps) + 1));
-  const topHandExtension = reachSlice.length ? Math.max(...reachSlice) : 0;
+  const topHandExtension = reachSlice.length ? percentile(reachSlice, 95) : 0;
   const releaseKneeAngle = Math.min(lKnees[relIdx], rKnees[relIdx]);
   const releaseTorsoLeanDeg = leans[relIdx];
   const quickReleaseMs = (1000 * Math.max(1, relIdx - loadIdx)) / fps;
@@ -984,8 +1000,8 @@ export function computeScores(summary, tech = "stickhandling", rules = null) {
   const leanRef = isShot ? (summary.release_torso_lean_deg ?? summary.avg_torso_lean_deg) : summary.avg_torso_lean_deg;
 
   const stance = clamp(
-    100 - 1.8 * Math.max(0, kneeRef - 110) - 0.9 * Math.max(0, 92 - kneeRef) - 1.1 * Math.max(0, Math.abs(leanRef - 33) - 8),
-    30, 100
+    100 - 1.35 * Math.max(0, kneeRef - 138) - 0.8 * Math.max(0, 90 - kneeRef) - 0.9 * Math.max(0, Math.abs(leanRef - 26) - 14),
+    35, 100
   );
 
   let romPower;

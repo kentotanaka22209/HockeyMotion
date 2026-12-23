@@ -30,7 +30,7 @@ export class LiveCoachController {
     this.voiceEnabled = true;
     this.drillMode = "handling";
     this.headPitchThresh = 0.18;
-    this.kneeAlertThresh = 122;
+    this.kneeAlertThresh = 145;
     this.cooldownSec = 2.5;
 
     // Live telemetry state

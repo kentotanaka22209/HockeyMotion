@@ -137,7 +137,16 @@ public enum MetricsEngine {
         var topReaches: [Double] = [], puckXs: [Double] = []
         var lExts: [Double] = [], rExts: [Double] = []
 
-        var prevHipGlobal: [Double]?
+        let rawTorsos: [Double] = poseFrames.map { pose in
+            let lh = pose["l_hip"] ?? [0, 0, 0.5], rh = pose["r_hip"] ?? [0, 0, 0.5]
+            let ls = pose["l_shoulder"] ?? [0, -50, 0.5], rs = pose["r_shoulder"] ?? [0, -50, 0.5]
+            let hipC = [0.5 * (lh[0] + rh[0]), 0.5 * (lh[1] + rh[1])]
+            let shC = [0.5 * (ls[0] + rs[0]), 0.5 * (ls[1] + rs[1])]
+            return max(12.0, MathHelpers.dist(hipC, shC))
+        }
+        let medTl = max(16.0, MathHelpers.median(rawTorsos))
+
+        var prevHipPx: [Double]?
         var prevBotW: [Double]?
         let sx = mirrorX ? -1.0 : 1.0
 
@@ -151,10 +160,8 @@ public enum MetricsEngine {
         for i in 0..<n {
             let pose = poseFrames[i]
             let lh = pose["l_hip"] ?? [0, 0, 0.5], rh = pose["r_hip"] ?? [0, 0, 0.5]
-            let ls = pose["l_shoulder"] ?? [0, -50, 0.5], rs = pose["r_shoulder"] ?? [0, -50, 0.5]
             let hipC = [0.5 * (lh[0] + rh[0]), 0.5 * (lh[1] + rh[1])]
-            let shC = [0.5 * (ls[0] + rs[0]), 0.5 * (ls[1] + rs[1])]
-            let tl = max(12.0, MathHelpers.dist(hipC, shC))
+            let tl = MathHelpers.clamp(rawTorsos[i], 0.72 * medTl, 1.35 * medTl)
             torsos.append(tl)
 
             var trPx = stickFrames.indices.contains(i) ? stickFrames[i] : estimateStickPoints(posePx: pose, width: 1920, height: 1080)
@@ -190,11 +197,10 @@ public enum MetricsEngine {
             let handSpacing = MathHelpers.dist(lw, rw)
             let topW = lw[1] < rw[1] ? lw : rw
             let botW = lw[1] < rw[1] ? rw : lw
-            let topReach = MathHelpers.dist(topW, shMid)
-            let hipGlobal = [hipC[0] / tl, hipC[1] / tl]
-            let hVel = prevHipGlobal != nil ? MathHelpers.dist(hipGlobal, prevHipGlobal!) * fps : 0
-            let wVel = prevBotW != nil ? MathHelpers.dist(botW, prevBotW!) * fps : 0
-            prevHipGlobal = hipGlobal
+            let topReach = min(1.85, MathHelpers.dist(topW, shMid))
+            let hVel = prevHipPx != nil ? min(6.0, MathHelpers.dist(hipC, prevHipPx!) / medTl * fps) : 0
+            let wVel = prevBotW != nil ? min(18.0, MathHelpers.dist(botW, prevBotW!) * fps) : 0
+            prevHipPx = hipC
             prevBotW = botW
             let px = tracksNorm["puck"]?[0] ?? 0
 
@@ -216,7 +222,6 @@ public enum MetricsEngine {
             ))
         }
 
-        let medTl = max(12.0, MathHelpers.median(torsos))
         let hipArr = hipYsPx.map { $0 / medTl }
         let trend = MathHelpers.movingAverage(hipArr, window: max(5, Int(round(fps))))
         let detrend = zip(hipArr, trend).map { $0 - $1 }
@@ -251,9 +256,9 @@ public enum MetricsEngine {
             return smWv.enumerated().max(by: { $0.element < $1.element })?.offset ?? 0
         }()
         let loadIdx = events.first(where: { $0.type == "load_start" })?.frame ?? max(0, relIdx - Int(round(0.28 * fps)))
-        let wtVel = loadIdx <= relIdx && !hipVels.isEmpty ? (hipVels[loadIdx...min(n - 1, relIdx)].max() ?? 0) : 0
+        let wtVel = loadIdx <= relIdx && !hipVels.isEmpty ? MathHelpers.percentile(Array(hipVels[loadIdx...min(n - 1, relIdx)]), 95) : 0
         let rHi = min(n - 1, relIdx + Int(round(0.15 * fps)))
-        let thExt = loadIdx <= rHi && !topReaches.isEmpty ? (topReaches[loadIdx...rHi].max() ?? 0) : 0
+        let thExt = loadIdx <= rHi && !topReaches.isEmpty ? MathHelpers.percentile(Array(topReaches[loadIdx...rHi]), 95) : 0
         let relKnee = n > relIdx ? min(lKnees[relIdx], rKnees[relIdx]) : avgKnee
         let relLean = n > relIdx ? leans[relIdx] : avgLean
         let qrMs = 1000.0 * Double(max(1, relIdx - loadIdx)) / fps

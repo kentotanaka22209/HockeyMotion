@@ -11,10 +11,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-ios-ipa
+  cancel-in-progress: true
+
 jobs:
   build-ipa:
     name: Test HockeyMotionCore & Build Universal IPA
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
 
     steps:
@@ -24,6 +28,7 @@ jobs:
       - name: Show Xcode & Swift versions
         run: |
           xcodebuild -version
+          xcodebuild -showsdks
           swift --version
 
       - name: Run HockeyMotionCore Swift unit tests
@@ -41,7 +46,7 @@ jobs:
       - name: Build Universal iOS & iPadOS App (Release, Unsigned)
         working-directory: ios
         run: |
-          set -o pipefail
+          set +e
           xcodebuild build \
             -project HockeyMotion.xcodeproj \
             -scheme HockeyMotion \
@@ -52,12 +57,17 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
-            | tee "$RUNNER_TEMP/xcodebuild.log" | tail -n 120
-          APP_PATH="$RUNNER_TEMP/DerivedDataIOS/Build/Products/Release-iphoneos/HockeyMotion.app"
-          if [ ! -d "$APP_PATH" ]; then
-            grep -E "error:|fatal error:|FAILED" "$RUNNER_TEMP/xcodebuild.log" | head -n 60 || true
-            exit 1
+            > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+          XC_STATUS=$?
+          set -e
+          tail -n 120 "$RUNNER_TEMP/xcodebuild.log"
+          if [ $XC_STATUS -ne 0 ]; then
+            echo "=== XCODEBUILD ERRORS ==="
+            grep -E "error:|fatal error:|BUILD FAILED" "$RUNNER_TEMP/xcodebuild.log" | head -n 60 || true
+            exit $XC_STATUS
           fi
+          APP_PATH="$RUNNER_TEMP/DerivedDataIOS/Build/Products/Release-iphoneos/HockeyMotion.app"
+          test -d "$APP_PATH"
 
       - name: Verify bundled assets, ad-hoc sign, and package IPA
         working-directory: ios

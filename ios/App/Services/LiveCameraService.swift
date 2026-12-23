@@ -38,7 +38,7 @@ public final class LiveCameraService: NSObject, ObservableObject, AVCaptureVideo
 
     public var voiceEnabled = true
     public var headPitchThreshold: Double = 0.18
-    public var kneeAlertThreshold: Double = 122.0
+    public var kneeAlertThreshold: Double = 145.0
     public var cooldownSec: Double = 2.5
 
     public let session = AVCaptureSession()
