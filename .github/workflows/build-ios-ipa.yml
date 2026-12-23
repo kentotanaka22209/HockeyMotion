@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-ios-ipa
+  group: build-ios-ipa-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -38,10 +38,12 @@ jobs:
       - name: Install XcodeGen & generate Xcode project
         working-directory: ios
         run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
-          fi
+          brew upgrade xcodegen || brew install xcodegen
+          xcodegen --version
           xcodegen generate
+          grep -E 'pro_library|rules' HockeyMotion.xcodeproj/project.pbxproj | head -20
+          grep -q 'path = ../shared/pro_library' HockeyMotion.xcodeproj/project.pbxproj
+          grep -q 'path = ../shared/rules' HockeyMotion.xcodeproj/project.pbxproj
 
       - name: Build Universal iOS & iPadOS App (Release, Unsigned)
         working-directory: ios
@@ -96,7 +98,7 @@ jobs:
             ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa"
           )
           ls -lh "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa"
-          shasum -a 256 "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa" > "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa.sha256"
+          (cd "$GITHUB_WORKSPACE" && shasum -a 256 HockeyMotion-unsigned.ipa > HockeyMotion-unsigned.ipa.sha256)
           cat "$GITHUB_WORKSPACE/HockeyMotion-unsigned.ipa.sha256"
 
       - name: Upload IPA to GitHub Actions Artifacts
@@ -113,7 +115,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.0.0"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then TAG="$GITHUB_REF_NAME"; else TAG="v1.0.0"; fi
           TITLE="HockeyMotion for iOS & iPadOS ($TAG)"
           NOTES=$(cat <<'EOF'
           Universal **iOS 18+ / iPadOS 18+** ネイティブ動作解析アプリ（`SwiftUI` + Apple `Vision` / `AVFoundation` / `Charts`、外部依存ゼロ）。
@@ -134,6 +136,7 @@ jobs:
             gh release upload "$TAG" HockeyMotion-unsigned.ipa HockeyMotion-unsigned.ipa.sha256 --clobber
           else
             gh release create "$TAG" HockeyMotion-unsigned.ipa HockeyMotion-unsigned.ipa.sha256 \
+              --target "$GITHUB_SHA" \
               --title "$TITLE" \
               --notes "$NOTES"
           fi
