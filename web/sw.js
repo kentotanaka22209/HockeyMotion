@@ -1,4 +1,4 @@
-const CACHE_NAME = "hockeymotion-v2-shell-1";
+const CACHE_NAME = "hockeymotion-v2-shell-2";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -38,6 +38,25 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   if (req.url.includes("api.github.com")) return;
+
+  // Network-first for JSON/HTML/JS so updated Pro library and app shell arrive promptly online,
+  // while falling back seamlessly to Cache offline.
+  const isDynamic = req.url.endsWith(".json") || req.url.endsWith(".html") || req.url.endsWith(".js") || req.url.endsWith(".css") || req.url.endsWith("/");
+  if (isDynamic) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok && req.url.startsWith(self.location.origin)) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;
