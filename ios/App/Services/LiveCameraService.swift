@@ -1,4 +1,8 @@
 import AudioToolbox
+import Combine
+import CoreImage
+import ImageIO
+import QuartzCore
 import AVFAudio
 import AVFoundation
 import Foundation
