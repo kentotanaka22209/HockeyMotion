@@ -25,8 +25,8 @@ public struct RadarChartView: View {
     public var body: some View {
         Canvas { context, size in
             let cx = size.width * 0.5
-            let cy = size.height * 0.54
-            let r = min(size.width, size.height) * 0.34
+            let cy = size.height * 0.52
+            let r = min(size.width, size.height) * 0.30
             let n = 5
             func angle(_ i: Int) -> Double { -.pi / 2 + Double(i) * 2.0 * .pi / Double(n) }
 
@@ -48,8 +48,8 @@ public struct RadarChartView: View {
                 spoke.addLine(to: CGPoint(x: cx + cos(a) * r, y: cy + sin(a) * r))
                 context.stroke(spoke, with: .color(.white.opacity(0.14)), lineWidth: 1)
 
-                let lx = cx + cos(a) * (r + 22)
-                let ly = cy + sin(a) * (r + 18)
+                let lx = cx + cos(a) * (r + 24)
+                let ly = cy + sin(a) * (r + 16)
                 let text = Text(labels[i]).font(.caption2.bold()).foregroundColor(.secondary)
                 context.draw(text, at: CGPoint(x: lx, y: ly))
             }
@@ -75,6 +75,6 @@ public struct RadarChartView: View {
                 drawPoly(mine, stroke: Color(red: 0.133, green: 0.827, blue: 0.933), fill: Color(red: 0.133, green: 0.827, blue: 0.933).opacity(0.24))
             }
         }
-        .frame(height: 196)
+        .frame(height: 180)
     }
 }

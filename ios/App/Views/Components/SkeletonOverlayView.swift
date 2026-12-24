@@ -1,6 +1,22 @@
 import HockeyMotionCore
 import SwiftUI
 
+public enum VideoCoordinateMapper {
+    public static func aspectFitRect(contentWidth: Double, contentHeight: Double, in containerSize: CGSize) -> CGRect {
+        let cw = max(1, contentWidth); let ch = max(1, contentHeight)
+        let sw = max(1, Double(containerSize.width)); let sh = max(1, Double(containerSize.height))
+        let scale = min(sw / cw, sh / ch)
+        let renderW = cw * scale; let renderH = ch * scale
+        return CGRect(x: (sw - renderW) * 0.5, y: (sh - renderH) * 0.5, width: renderW, height: renderH)
+    }
+    public static func normalizedPoint(from location: CGPoint, contentWidth: Double, contentHeight: Double, in containerSize: CGSize) -> CGPoint {
+        let rect = aspectFitRect(contentWidth: contentWidth, contentHeight: contentHeight, in: containerSize)
+        let nx = (location.x - rect.minX) / max(1, rect.width)
+        let ny = (location.y - rect.minY) / max(1, rect.height)
+        return CGPoint(x: max(0, min(1, nx)), y: max(0, min(1, ny)))
+    }
+}
+
 public struct SkeletonOverlayView: View {
     public let frame: MotionFrame?
     public let metaWidth: Double
@@ -31,10 +47,11 @@ public struct SkeletonOverlayView: View {
     public var body: some View {
         Canvas { context, size in
             guard let f = frame else { return }
-            let sx = size.width / metaWidth
-            let sy = size.height / metaHeight
+            let fitRect = VideoCoordinateMapper.aspectFitRect(contentWidth: metaWidth, contentHeight: metaHeight, in: size)
+            let sx = fitRect.width / metaWidth
+            let sy = fitRect.height / metaHeight
             func map(_ pt: [Double]) -> CGPoint {
-                CGPoint(x: pt[0] * sx, y: pt[1] * sy)
+                CGPoint(x: fitRect.minX + pt[0] * sx, y: fitRect.minY + pt[1] * sy)
             }
 
             if showStick && trailFrames.count > 1 {
