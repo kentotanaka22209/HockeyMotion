@@ -20,10 +20,7 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = Path(
-    "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/"
-    "b3dcff2f-ef64-4f53-9802-057bfe640cb5/scratch/pro_clips"
-)
+SRC_DIR = Path(os.environ.get("PRO_SRC_DIR", str(Path.home() / "workspace/hockey-motion/pro-src")))
 OUT_DIR = ROOT / "shared" / "pro_library"
 RULES_PATH = ROOT / "shared" / "rules" / "biomechanics_rules.json"
 MODEL_PATH = Path("/tmp/pose_landmarker_full.task")
@@ -61,87 +58,88 @@ POSE_KEYS = list(MP_MAP.keys())
 CLIPS = [
     {
         "id": "pro_stride_side",
-        "title": "NHL フォワードストライド",
-        "subtitle": "Capitals 練習（横アングル）",
-        "source": "pro_nhl_capitals_skating_01.mp4",
-        "start": 1.0,
-        "duration": 5.5,
+        "title": "フォワードストライド",
+        "subtitle": "シュートアウトの滑走（横アングル）",
+        "source": "zubov.ogv",
+        "start": 0.3,
+        "duration": 3.2,
+        "crop": "crop=1440:810:240:135",
         "technique": "forward_stride",
         "camera_angle": "side",
         "surface": "ice",
         "surface_preset": "ice_black",
-        "handedness": "left",
-        "attribution": "Wikimedia Commons — Washington Capitals practice",
+        "handedness": "right",
+        "attribution": "Wikimedia Commons — Video of shootout by Ilya Zubov (09.01.2019), Brateevsky, CC BY-SA 4.0",
     },
     {
         "id": "pro_crossover_front",
-        "title": "NHL クロスオーバー",
-        "subtitle": "Capitals スケーティング（正面）",
-        "source": "pro_nhl_capitals_drills_02.mp4",
-        "start": 0.5,
-        "duration": 5.5,
+        "title": "クロスオーバー",
+        "subtitle": "ターンからのクロスオーバー（正面）",
+        "source": "crossover.mp4",
+        "start": 3.5,
+        "duration": 4.0,
         "technique": "crossover",
         "camera_angle": "front",
         "surface": "ice",
         "surface_preset": "ice_black",
         "handedness": "right",
-        "attribution": "Wikimedia Commons — Washington Capitals drills",
+        "attribution": "Pexels (Pexels License), video 6847322",
     },
     {
         "id": "pro_handling_front",
-        "title": "インライン スティックハンドリング",
-        "subtitle": "Roller Hockey（正面）",
-        "source": "pro_inline_roller_handling.mp4",
+        "title": "スティックハンドリング",
+        "subtitle": "氷上ドリブル（正面）",
+        "source": "handling.mp4",
         "start": 1.0,
         "duration": 5.5,
         "technique": "stickhandling",
         "camera_angle": "front",
-        "surface": "inline",
-        "surface_preset": "inline_green",
-        "handedness": "right",
-        "attribution": "Wikimedia Commons — Inline roller hockey",
+        "surface": "ice",
+        "surface_preset": "ice_black",
+        "handedness": "left",
+        "attribution": "Pexels — Tima Miroshnichenko (Pexels License), video 6847315",
     },
     {
         "id": "pro_wrist_shot_side",
-        "title": "NHL リストショット",
-        "subtitle": "Kuznetsov ストライド→ショット",
-        "source": "pro_nhl_kuznetsov_stride_shot.mp4",
-        "start": 3.0,
-        "duration": 5.0,
+        "title": "リストショット",
+        "subtitle": "氷上シュート練習（横アングル）",
+        "source": "wrist.mp4",
+        "start": 7.5,
+        "duration": 5.5,
         "technique": "wrist_shot",
         "camera_angle": "side",
         "surface": "ice",
         "surface_preset": "ice_black",
         "handedness": "left",
-        "attribution": "Wikimedia Commons — Evgeny Kuznetsov skating & shot",
+        "attribution": "Pexels — Tima Miroshnichenko (Pexels License), video 6848071",
     },
     {
         "id": "pro_slap_shot_front",
-        "title": "NHL スラップショット",
-        "subtitle": "Capitals シュートドリル（正面）",
-        "source": "pro_nhl_capitals_drills_02.mp4",
-        "start": 7.5,
-        "duration": 5.0,
+        "title": "スラップショット",
+        "subtitle": "氷上シュート練習（正面）",
+        "source": "slap.mp4",
+        "start": 0.5,
+        "duration": 4.0,
         "technique": "slap_shot",
         "camera_angle": "front",
         "surface": "ice",
         "surface_preset": "ice_black",
         "handedness": "right",
-        "attribution": "Wikimedia Commons — Washington Capitals shooting drill",
+        "attribution": "Pexels — Ron Lach (Pexels License), video 8970328",
     },
     {
         "id": "pro_sweep_pass_front",
-        "title": "NHL スイープパス",
-        "subtitle": "Capitals ハンドリング→パス",
-        "source": "pro_nhl_capitals_handling_03.mp4",
-        "start": 2.0,
-        "duration": 5.0,
+        "title": "スイープパス",
+        "subtitle": "ハンドリング→払い出し（正面）",
+        "source": "handling.mp4",
+        "start": 0.5,
+        "duration": 5.5,
         "technique": "sweep_pass",
         "camera_angle": "front",
         "surface": "ice",
         "surface_preset": "ice_black",
         "handedness": "left",
-        "attribution": "Wikimedia Commons — Washington Capitals puck handling",
+        "attribution": "Pexels — Tima Miroshnichenko (Pexels License), video 6847315",
     },
 ]
 
@@ -173,7 +171,7 @@ def ensure_model() -> Path:
     return MODEL_PATH
 
 
-def transcode_clip(ffmpeg: str, src: Path, dst: Path, start: float, duration: float) -> Tuple[int, int, float]:
+def transcode_clip(ffmpeg: str, src: Path, dst: Path, start: float, duration: float, crop: Optional[str] = None) -> Tuple[int, int, float]:
     cmd = [
         ffmpeg,
         "-y",
@@ -184,7 +182,7 @@ def transcode_clip(ffmpeg: str, src: Path, dst: Path, start: float, duration: fl
         "-t",
         f"{duration:.2f}",
         "-vf",
-        "scale=-2:480,fps=30",
+        (f"{crop},scale=-2:480,fps=30" if crop else "scale=-2:480,fps=30"),
         "-c:v",
         "libx264",
         "-preset",
@@ -846,7 +844,7 @@ def main() -> None:
         dst_mp4 = OUT_DIR / f"{spec['id']}.mp4"
         dst_json = OUT_DIR / f"{spec['id']}.json"
         print(f"Processing {spec['id']} ({spec['technique']}) from {spec['source']} [{spec['start']}s +{spec['duration']}s]...")
-        transcode_clip(ffmpeg, src, dst_mp4, spec["start"], spec["duration"])
+        transcode_clip(ffmpeg, src, dst_mp4, spec["start"], spec["duration"], spec.get("crop"))
         poses, knees_3d, frames_bgr, w, h, fps, det = extract_poses(dst_mp4, model_path, spec["technique"], spec["handedness"])
         tracks = estimate_stick_and_puck(poses, frames_bgr, spec["surface_preset"], spec["handedness"], w, h)
         doc = build_hymotion_json(spec, poses, knees_3d, tracks, w, h, fps, rules)
