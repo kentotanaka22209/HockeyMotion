@@ -48,21 +48,24 @@ public enum CompareVideoExporter {
             let g = AVAssetImageGenerator(asset: AVURLAsset(url: url))
             g.appliesPreferredTrackTransform = true
             g.maximumSize = CGSize(width: halfW, height: stageH)
+            g.requestedTimeToleranceBefore = .zero
+            g.requestedTimeToleranceAfter = .zero
             return g
         }
         let proGen = proVideoURL.map { url -> AVAssetImageGenerator in
             let g = AVAssetImageGenerator(asset: AVURLAsset(url: url))
             g.appliesPreferredTrackTransform = true
             g.maximumSize = CGSize(width: halfW, height: stageH)
+            g.requestedTimeToleranceBefore = .zero
+            g.requestedTimeToleranceAfter = .zero
             return g
         }
 
         let frames = mineDoc.frames
         let proFrames = proDoc?.frames ?? []
         let dtw = mineDoc.comparison?.dtw_align_map ?? []
-        let step = max(1, frames.count / 90)
-        let indices = Array(stride(from: 0, to: frames.count, by: step))
-        let fps: Int32 = 24
+        let indices = Array(frames.indices)
+        let fps: Int32 = 30
 
         let cyan = UIColor(red: 0.133, green: 0.827, blue: 0.933, alpha: 1.0).cgColor
         let orange = UIColor(red: 0.984, green: 0.573, blue: 0.235, alpha: 1.0).cgColor
@@ -99,17 +102,21 @@ public enum CompareVideoExporter {
                 ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
                 // Draw real videos (CoreGraphics Y is bottom-up, so stage sits at y = botH)
-                if let img = mCG {
-                    ctx.draw(img, in: CGRect(x: 0, y: botH, width: halfW - 2, height: stageH))
+                func fitRect(img: CGImage, ox: CGFloat) -> CGRect {
+                    let iw = CGFloat(img.width); let ih = CGFloat(img.height)
+                    let scale = min(CGFloat(halfW - 2) / max(1, iw), CGFloat(stageH) / max(1, ih))
+                    let w = iw * scale; let h = ih * scale
+                    return CGRect(x: ox + (CGFloat(halfW - 2) - w) / 2, y: CGFloat(botH) + (CGFloat(stageH) - h) / 2, width: w, height: h)
                 }
-                if let img = pCG {
-                    ctx.draw(img, in: CGRect(x: halfW + 2, y: botH, width: halfW - 2, height: stageH))
-                }
+                var mineRect = CGRect(x: 0, y: botH, width: halfW - 2, height: stageH)
+                var proRect = CGRect(x: halfW + 2, y: botH, width: halfW - 2, height: stageH)
+                if let img = mCG { mineRect = fitRect(img: img, ox: 0); ctx.draw(img, in: mineRect) }
+                if let img = pCG { proRect = fitRect(img: img, ox: CGFloat(halfW + 2)); ctx.draw(img, in: proRect) }
 
                 // Draw skeletons in CoreGraphics coords (flip Y relative to stage)
-                drawSkeleton(ctx: ctx, frame: mf, metaW: Double(mineDoc.meta.video_width), metaH: Double(mineDoc.meta.video_height), ox: 0, oy: Double(botH), tw: Double(halfW - 2), th: Double(stageH), color: cyan, puckColor: green)
+                drawSkeleton(ctx: ctx, frame: mf, metaW: Double(mineDoc.meta.video_width), metaH: Double(mineDoc.meta.video_height), ox: Double(mineRect.minX), oy: Double(mineRect.minY), tw: Double(mineRect.width), th: Double(mineRect.height), color: cyan, puckColor: green)
                 if let pFrame = pf, let pMeta = proDoc?.meta {
-                    drawSkeleton(ctx: ctx, frame: pFrame, metaW: Double(pMeta.video_width), metaH: Double(pMeta.video_height), ox: Double(halfW + 2), oy: Double(botH), tw: Double(halfW - 2), th: Double(stageH), color: orange, puckColor: green)
+                    drawSkeleton(ctx: ctx, frame: pFrame, metaW: Double(pMeta.video_width), metaH: Double(pMeta.video_height), ox: Double(proRect.minX), oy: Double(proRect.minY), tw: Double(proRect.width), th: Double(proRect.height), color: orange, puckColor: green)
                 }
 
                 // Header & footer bars + text using UIKit
