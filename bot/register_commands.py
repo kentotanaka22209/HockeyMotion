@@ -326,6 +326,9 @@ COMMANDS = [
         "description": "種目ごとの本数割合・平均を見る（自分だけ表示）",
         "type": 1,
     },
+    {"name": "momentum", "description": "直近の勢い（直近5本vs前5本・連続記録）", "type": 1},
+    {"name": "hour", "description": "時間帯別の本数・平均（JST）", "type": 1},
+    {"name": "focus", "description": "弱点軸の頻度（どこを直すか）", "type": 1},
     {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",

@@ -217,6 +217,17 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                     i=j+1
                     xy[i]=0.5*(xy[i-1]+xy[i+1])
                     filled[i][key]=[float(xy[i][0]),float(xy[i][1]),filled[i][key][2]]
+    # Edge spike rejection: first/last frame has no two-sided
+    # neighbours, so accel/median checks miss a snap there; it
+    # would anchor interpolation/extrapolation. Compare against
+    # the next two frames' midpoint trend.
+    for key in pose_keys:
+        xy=np.array([filled[i][key][:2] for i in range(n)],dtype=np.float64)
+        if n>=4:
+            for edge, ref in ((0, 2*xy[1]-xy[2]), (n-1, 2*xy[n-2]-xy[n-3])):
+                if float(np.linalg.norm(xy[edge]-ref)) > max(1.5*spike_floor, 30.0):
+                    xy[edge]=ref
+                    filled[edge][key]=[float(ref[0]),float(ref[1]),filled[edge][key][2]]
     # Velocity clamp: a landmark cannot teleport faster than a
     # body-scaled step per frame. Sustained fast motion (wrist in a
     # shot) gets a generous cap; torso keys are slow by anatomy.

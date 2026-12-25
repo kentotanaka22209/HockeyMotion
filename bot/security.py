@@ -73,6 +73,9 @@ _SK_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")
 _AWS_RE = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
 _SLACK_RE = re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")
 _PEM_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)
+_WEBHOOK_RE = re.compile(r"webhooks/\d+/[A-Za-z0-9._-]+")
+_PASSWORD_RE = re.compile(r"(?i)\b(password|passwd|secret)\s*[:=]\s*\S+")
+_AUTH_RE = re.compile(r"(?i)\bauthorization\s*:\s*\S+(?:\s+\S+)?")
 _COOKIE_RE = re.compile(r"(?i)\b(cookie|set-cookie)\s*:\s*[^\r\n]+")
 
 
@@ -89,6 +92,9 @@ def redact(text) -> str:
     s = _SLACK_RE.sub("[token]", s)
     s = _PEM_RE.sub("[token]", s)
     s = _COOKIE_RE.sub(r"\1: [token]", s)
+    s = _WEBHOOK_RE.sub("webhooks/[token]", s)
+    s = _PASSWORD_RE.sub(r"\1=[token]", s)
+    s = _AUTH_RE.sub("authorization: [token]", s)
     return _TOKEN_RE.sub("[token]", s)
 
 
