@@ -1831,3 +1831,35 @@ class RedactOpenRouterVoyageTest(unittest.TestCase):
                               + " jina_" + "c" * 24 + " tvly-" + "d" * 24)
         for frag in ("sk-or-", "pa-bbb", "jina_", "tvly-"):
             self.assertNotIn(frag, out)
+
+
+class EarShoulderStretchTest(unittest.TestCase):
+    def test_whole_head_snap_ears_pulled_back(self):
+        import accuracy, math
+        keys=["nose","l_ear","r_ear","l_shoulder","r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(15):
+            dx=-400.0 if i==7 else 0.0  # whole head snaps away
+            raw.append({"nose":[140.0+dx,70.0,0.95],
+                        "l_ear":[110.0+dx,75.0,0.95],
+                        "r_ear":[170.0+dx,75.0,0.95],
+                        "l_shoulder":[90.0,120.0,0.95],
+                        "r_shoulder":[190.0,120.0,0.95],
+                        "l_hip":[95.0,320.0,0.95],
+                        "r_hip":[185.0,320.0,0.95]})
+        out=accuracy.refine_poses(raw,keys,30.0)
+        d=math.hypot(out[7]["l_ear"][0]-out[7]["l_shoulder"][0],
+                     out[7]["l_ear"][1]-out[7]["l_shoulder"][1])
+        # normal ear-shoulder ~49 -> cap ~79, smoothing slack
+        self.assertLess(d,120)
+
+
+class RedactCredUrlSlackConfigTest(unittest.TestCase):
+    def test_redact(self):
+        import security
+        out = security.redact(
+            "amqp://user:s3cretpass@mq.example.com/vhost "
+            "ftp://admin:hunter2pass@files.example.com/x "
+            "xoxe.xoxp-1-" + "a" * 24 + " sk_" + "0123456789abcdef" * 3)
+        for frag in ("s3cretpass", "hunter2pass", "xoxe", "sk_0123"):
+            self.assertNotIn(frag, out)

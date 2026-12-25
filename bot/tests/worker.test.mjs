@@ -1470,3 +1470,53 @@ test("prototype keys in history do not crash or miscount", () => {
   assert.doesNotThrow(()=>__test.rangeLines(rows));
   assert.doesNotThrow(()=>__test.genremixLines(rows));
 });
+
+test("techtrendLines per-technique trend", () => {
+  const rows=Array.from({length:12},(_,i)=>({ts:`2026-12-${String(i+1).padStart(2,"0")}T03:00:00Z`,
+    technique:i%2?"crossover":"stickhandling",
+    overall:i<6?60:80}));
+  const out=__test.techtrendLines(rows).join("\n");
+  assert.match(out,/スティックハンドリング: 60→\*\*80点\*\*（\+20\.0・6本）/);
+  assert.match(out,/一番伸びてるのは/);
+});
+
+test("conftrendLines reliability share trend", () => {
+  const rows=Array.from({length:10},(_,i)=>({ts:`2026-12-${String(i+1).padStart(2,"0")}T03:00:00Z`,
+    overall:70,reliability:i<5?"high":"low"}));
+  const out=__test.conftrendLines(rows).join("\n");
+  assert.match(out,/信頼度「低」: 0% → \*\*100%\*\*/);
+  assert.match(out,/低信頼度の割合が増えてる/);
+});
+
+test("topclipsLines highlight reel", () => {
+  const rows=Array.from({length:6},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,
+    technique:"wrist_shot",overall:60+i*5,
+    message_url:"https://discord.com/channels/1/2/3"}));
+  const out=__test.topclipsLines(rows).join("\n");
+  assert.match(out,/1\. \*\*85点\*\* リストショット（2026-12-06） \[結果\]\(https:\/\/discord\.com/);
+});
+
+test("floortrendLines floor trend", () => {
+  const rows=Array.from({length:12},(_,i)=>({ts:`2026-12-${String(i+1).padStart(2,"0")}T03:00:00Z`,
+    overall:i<6?50+i:70+i}));
+  const out=__test.floortrendLines(rows).join("\n");
+  assert.match(out,/床（下位25%ライン）: 51 → \*\*77点\*\*（\+26）/);
+  assert.match(out,/崩れなくなってる/);
+});
+
+test("safeMessageUrl rejects markdown-injecting history URLs", () => {
+  assert.equal(__test.safeMessageUrl(
+    "https://discord.com/channels/111/222/333"),
+    "https://discord.com/channels/111/222/333");
+  for (const bad of [
+    "https://discord.com/channels/1/2/3) [click](https://evil.example",
+    "https://evil.example/channels/1/2/3",
+    "javascript:alert(1)", "https://discord.com/channels/1/2",
+    42, null, undefined]) {
+    assert.equal(__test.safeMessageUrl(bad), null);
+  }
+  const rows=Array.from({length:5},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,
+    technique:"wrist_shot",overall:70,
+    message_url:"https://x.example/) [click](https://evil.example"}));
+  assert.doesNotMatch(__test.topclipsLines(rows).join("\n"),/evil\.example/);
+});
