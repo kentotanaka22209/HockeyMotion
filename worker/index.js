@@ -51,7 +51,7 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   skate_handling: ["stickhandling", "crossover", "forward_stride"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export", "sessions", "peak", "volume", "recovery", "distribution", "weekday", "balance", "momentum", "hour", "focus", "grade", "records", "improve", "tags", "recent", "climb", "dormant", "synergy", "gap", "outlier", "range", "comeback", "plateau", "firstlast", "variety", "percentile", "efficiency", "heatmap", "volatility", "bestday", "axisgap", "depth", "weekend", "ceiling", "peakwindow", "rhythm", "weaktrend", "drought", "sessionbest", "techgap", "quality", "coverage", "metrics", "genremix", "promix", "shooting", "handmix", "tagrate", "prouse", "detecttrend", "archive", "strongtrend", "techtrend", "conftrend", "topclips", "floortrend", "lowclips", "genretrend", "recentbest", "tagperf"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export", "sessions", "peak", "volume", "recovery", "distribution", "weekday", "balance", "momentum", "hour", "focus", "grade", "records", "improve", "tags", "recent", "climb", "dormant", "synergy", "gap", "outlier", "range", "comeback", "plateau", "firstlast", "variety", "percentile", "efficiency", "heatmap", "volatility", "bestday", "axisgap", "depth", "weekend", "ceiling", "peakwindow", "rhythm", "weaktrend", "drought", "sessionbest", "techgap", "quality", "coverage", "metrics", "genremix", "promix", "shooting", "handmix", "tagrate", "prouse", "detecttrend", "archive", "strongtrend", "techtrend", "conftrend", "topclips", "floortrend", "lowclips", "genretrend", "recentbest", "tagperf", "handperf", "mirrorperf", "voltrend", "consisttrend"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = Object.assign(Object.create(null), { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -248,7 +248,8 @@ function validEntries(entries) {
   const rows = Array.isArray(entries) ? entries.slice(-5000) : [];
   return rows.filter(e => e && typeof e === "object" &&
     Number.isFinite(e.overall) && e.overall >= 0 && e.overall <= 100 &&
-    (e.technique == null || (typeof e.technique === "string" && e.technique.length <= 40)));
+    (e.technique == null || (typeof e.technique === "string" &&
+      /^[a-z0-9_-]{1,40}$/.test(e.technique))));
 }
 const NO_MENTIONS = { parse: [] };
 // History is hand-editable JSON; a message_url containing ")" or
@@ -259,6 +260,12 @@ function safeMessageUrl(url) {
   return typeof url === "string" &&
     /^https:\/\/(?:canary\.|ptb\.)?discord\.com\/channels\/[0-9]+\/[0-9]+\/[0-9]+$/.test(url)
     ? url : null;
+}
+// History strings (tags, pro labels) are user-influenced; escape
+// markdown so a tag like "[x](https://evil)" cannot inject a link
+// or formatting into embeds. Mentions are already disabled.
+function mdText(v) {
+  return String(v ?? "").replace(/([\\`*~|\[\]()<>])/g, "\\$1");
 }
 function embedReply(title, description, color = COLOR_BLUE, ephemeralFlag = false) {
   // Discord caps embed description at 4096 / title at 256; truncate
@@ -479,6 +486,10 @@ const COMMAND_CHANNELS = {
   genretrend: ["growth_log", "home", "private", "thread"],
   recentbest: ["growth_log", "home", "private", "thread"],
   tagperf: ["growth_log", "home", "private", "thread"],
+  handperf: ["growth_log", "home", "private", "thread"],
+  mirrorperf: ["growth_log", "home", "private", "thread"],
+  voltrend: ["growth_log", "home", "private", "thread"],
+  consisttrend: ["growth_log", "home", "private", "thread"],
   variety: ["growth_log", "home", "private", "thread"],
   firstlast: ["growth_log", "home", "private", "thread"],
   plateau: ["growth_log", "home", "private", "thread"],
@@ -864,8 +875,8 @@ async function handleFind(env, interaction) {
   const q = String(opts.query ?? "").trim().toLowerCase()
     .replace(/^#/, "").slice(0, 80);
   const minScore = Number(opts.min_score ?? 0) || 0;
-  const rows = entries
-    .filter(e => e && e.user_id === userId(interaction) && Number.isFinite(e.overall))
+  const rows = validEntries(entries)
+    .filter(e => e.user_id === userId(interaction))
     .filter(e => e.overall >= minScore)
     .filter(e => !q || q.split(/\s+/).every(w => entryHaystack(e).includes(w)))
     .sort((a, b) => String(b.ts).localeCompare(String(a.ts)))
@@ -873,7 +884,9 @@ async function handleFind(env, interaction) {
   if (!rows.length)
     return embedReply("🔎 検索結果", "該当する自分の記録がありません。`/analyze` の `tags` にタグを付けると次から探せます（例: 試合前）。", COLOR_AMBER, true);
   const lines = rows.map(e => {
-    const tags = (Array.isArray(e.tags) ? e.tags : []).map(t => `#${t}`).join(" ");
+    const tags = (Array.isArray(e.tags) ? e.tags : [])
+      .filter(t => typeof t === "string" && t.trim())
+      .map(t => `#${mdText(t.trim().slice(0, 40))}`).join(" ");
     const mu = safeMessageUrl(e.message_url);
       const link = mu ? ` [結果](${mu})` : "";
     return `- ${String(e.ts ?? "").slice(0, 10)} **${TECH_LABELS[e.technique] ?? e.technique}** ${e.overall}点 ${tags}${link}`;
@@ -1739,12 +1752,12 @@ function tagLines(entries){
   const rows=validEntries(entries);
   const map=new Map();
   for(const e of rows) for(const t of (Array.isArray(e.tags)?e.tags:[])){
-    const tag=String(t).trim(); if(!tag) continue;
+    const tag=typeof t==="string"?t.trim().slice(0,40):""; if(!tag) continue;
     const g=map.get(tag)??{n:0,sum:0,best:0}; g.n++; g.sum+=e.overall; g.best=Math.max(g.best,e.overall); map.set(tag,g);
   }
   if(!map.size) return ["タグ付き記録がまだありません。`/analyze` の `tags` に付けると集計される（例: 試合前,膝）。"];
   const lines=[...map.entries()].sort((a,b)=>b[1].n-a[1].n||b[1].sum/b[1].n-a[1].sum/a[1].n).slice(0,12)
-    .map(([t,g])=>`#${t} ${"█".repeat(Math.min(20,g.n))} ${g.n}本 平均${(g.sum/g.n).toFixed(1)}点 ベスト${g.best}点`);
+    .map(([t,g])=>`#${mdText(t)} ${"█".repeat(Math.min(20,g.n))} ${g.n}本 平均${(g.sum/g.n).toFixed(1)}点 ベスト${g.best}点`);
   lines.push("タグで探すのは `/find`、種目バランスは `/balance`。");
   return lines;
 }
@@ -2441,7 +2454,8 @@ async function handleMetrics(env, interaction){
 // /genremix: what share of filming goes to each genre. Technique
 // balance (/balance) is finer; genre mix shows training intent.
 function genremixLines(entries){
-  const rows=validEntries(entries).filter(e=>typeof e.genre==="string"&&e.genre);
+  const rows=validEntries(entries).filter(e=>typeof e.genre==="string"
+    &&/^[a-z0-9_-]{1,40}$/.test(e.genre));
   if(rows.length<5) return ["記録が5本以上でジャンル配分が見える（まず `/analyze`）。"];
   const by=Object.create(null);
   for(const e of rows){ (by[e.genre]??=[]).push(e.overall); }
@@ -2582,7 +2596,7 @@ function prouseLines(entries){
     share:v.length/rows.length,avg:v.reduce((a,b)=>a+b,0)/v.length}))
     .sort((a,b)=>b.n-a.n);
   const lines=stats.slice(0,5).map(x=>
-    `${x.label}: **${Math.round(100*x.share)}%**（${x.n}本・平均${x.avg.toFixed(1)}点）`);
+    `${mdText(x.label)}: **${Math.round(100*x.share)}%**（${x.n}本・平均${x.avg.toFixed(1)}点）`);
   if(stats.length>5) lines.push(`ほか${stats.length-5}種類`);
   lines.push(stats[0].share>=0.7&&stats[0].label!=="比較なし"?
     "同じプロとの比較が中心。点数の推移をそのまま読める。":
@@ -2814,7 +2828,8 @@ async function handleLowclips(env, interaction){
 // allocation; this shows which genre is actually moving.
 function genretrendLines(entries){
   const rows=validEntries(entries)
-    .filter(e=>typeof e.genre==="string"&&e.genre&&e.genre!=="auto"&&jstDay(e.ts))
+    .filter(e=>typeof e.genre==="string"&&/^[a-z0-9_-]{1,40}$/.test(e.genre)
+      &&e.genre!=="auto"&&jstDay(e.ts))
     .sort((a,b)=>new Date(a.ts)-new Date(b.ts));
   if(rows.length<10) return ["ジャンル指定の記録が10本以上でジャンル別の推移が見える。"];
   const by=Object.create(null);
@@ -2892,6 +2907,111 @@ async function handleTagperf(env, interaction){
   let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
   const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
   return embedReply("🏷️ タグ有無の点差", tagperfLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /handperf: average by declared hand. /handmix counts the mix;
+// this shows whether left-declared and right-declared clips score
+// differently (usually a filming-side / comparison-side effect,
+// not a real skill gap, and the text says so).
+function handperfLines(entries){
+  const rows=validEntries(entries).filter(e=>e.source&&typeof e.source==="object"
+    &&(e.source.hand==="left"||e.source.hand==="right"));
+  if(rows.length<6) return ["利き手指定のある記録が6本以上で利き手別の点差が見える。"];
+  const left=rows.filter(e=>e.source.hand==="left");
+  const right=rows.filter(e=>e.source.hand==="right");
+  if(left.length<3||right.length<3)
+    return [`左指定${left.length}本／右指定${right.length}本。両方3本以上で比較できる。`];
+  const avg=v=>v.reduce((a,e)=>a+e.overall,0)/v.length;
+  const la=avg(left), ra=avg(right), d=la-ra;
+  const lines=[`左指定: **${la.toFixed(1)}点**（${left.length}本）`,
+               `右指定: **${ra.toFixed(1)}点**（${right.length}本）`,
+               `差（左−右）: **${d>=0?"+":""}${d.toFixed(1)}点**`];
+  lines.push(Math.abs(d)<3?
+    "利き手指定で点差はほぼない。指定は比較の左右を揃えるためで十分。":
+    "点差がある。実力差より撮影方向・比較相手の左右が効いてる可能性が高いので、推移は同じ指定の本同士で読もう。");
+  return lines;
+}
+async function handleHandperf(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🖐️ 利き手別の点差", handperfLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /mirrorperf: L/R-mirrored re-analysis vs normal clips. Mirrored
+// clips are usually the ones that looked wrong, so a gap is
+// selection bias first, form second.
+function mirrorperfLines(entries){
+  const rows=validEntries(entries).filter(e=>e.source&&typeof e.source==="object");
+  if(rows.length<6) return ["元動画情報のある記録が6本以上で反転有無の点差が見える。"];
+  const mirrored=rows.filter(e=>e.source.mirror===true);
+  const normal=rows.filter(e=>e.source.mirror!==true);
+  if(mirrored.length<3||normal.length<3)
+    return [`反転${mirrored.length}本／通常${normal.length}本。両方3本以上で比較できる。`];
+  const avg=v=>v.reduce((a,e)=>a+e.overall,0)/v.length;
+  const ma=avg(mirrored), na=avg(normal), d=ma-na;
+  const lines=[`L/R反転: **${ma.toFixed(1)}点**（${mirrored.length}本）`,
+               `通常: **${na.toFixed(1)}点**（${normal.length}本）`,
+               `差（反転−通常）: **${d>=0?"+":""}${d.toFixed(1)}点**`];
+  lines.push(Math.abs(d)<3?
+    "反転有無で点差はほぼない。左右の読みは通常本と混ぜても大丈夫。":
+    "点差がある。反転は気になった本で使うことが多いので、選択の偏りも含めて読んで。推移は通常本中心が安全。");
+  return lines;
+}
+async function handleMirrorperf(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🪞 反転有無の点差", mirrorperfLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /voltrend: filming pace, last 28 days vs the 28 before that.
+// /volume shows totals; pace change is the early warning that
+// practice is slipping before scores move.
+function voltrendLines(entries, now=Date.now()){
+  const rows=validEntries(entries).filter(e=>jstDay(e.ts));
+  if(rows.length<5) return ["記録が5本以上で撮影ペースの推移が見える（まず `/analyze`）。"];
+  const age=e=>(now-new Date(e.ts).getTime())/86400000;
+  const recent=rows.filter(e=>age(e)>=0&&age(e)<=28).length;
+  const prior=rows.filter(e=>age(e)>28&&age(e)<=56).length;
+  const lines=[`直近28日: **${recent}本**（週${(recent/4).toFixed(1)}本ペース）`,
+               `その前28日: **${prior}本**（週${(prior/4).toFixed(1)}本ペース）`];
+  lines.push(prior===0&&recent>0?
+    "撮影が始まったばかり。このペースを4週続けると推移が読めるようになる。":
+    recent===0?
+    "直近28日に記録がない。まず1本撮って現在地を測ろう（`/today`）。":
+    recent>=prior*1.5?"ペースが上がってる。量が増えた時期は点数のばらつきも増えるので `/consisttrend` と合わせて見て。":
+    recent<=prior*0.5?"ペースが半分以下に落ちてる。週1本でも続けると感覚が切れない（`/plan`）。":
+    "撮影ペースは安定してる。");
+  return lines;
+}
+async function handleVoltrend(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("📆 撮影ペースの推移", voltrendLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /consisttrend: score spread (IQR) early vs recent. A narrowing
+// spread at the same average is real stabilisation; /volatility
+// shows step-to-step jitter, this shows the band width trend.
+function consisttrendLines(entries){
+  const rows=validEntries(entries).filter(e=>jstDay(e.ts))
+    .sort((a,b)=>new Date(a.ts)-new Date(b.ts));
+  if(rows.length<12) return ["記録が12本以上でばらつきの推移が見える（まず `/analyze`）。"];
+  const half=Math.floor(rows.length/2);
+  const q=(v,p)=>{const xs=v.map(e=>e.overall).sort((a,b)=>a-b);
+    return xs[Math.floor(p*(xs.length-1))];};
+  const iqr=v=>q(v,0.75)-q(v,0.25);
+  const early=iqr(rows.slice(0,half)), recent=iqr(rows.slice(half));
+  const d=recent-early;
+  const lines=[`ばらつき（四分位範囲）: ${early} → **${recent}点幅**（${d>=0?"+":""}${d}）`];
+  lines.push(d<=-4?"ばらつきが狭くなってる。同じフォームを再現できるようになってる証拠。":
+    d>=4?"ばらつきが広がってる。新しい意識を試してる時期か、撮影条件の差かを確認して（`/quality`）。":
+    "ばらつきは横ばい。平均の推移（`/momentum`）と合わせて見ると全体像が分かる。");
+  return lines;
+}
+async function handleConsisttrend(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🎯 ばらつきの推移", consisttrendLines(mine).join("\n"), COLOR_BLUE, true);
 }
 
 // /checklist: pre-shoot checklist by genre (anywhere, ephemeral).
@@ -2990,7 +3110,7 @@ function handleHelp() {
         "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
         "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
         "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
-        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/sessions` 日別セッション・`/peak` ピーク・`/volume` 練習量・`/recovery` 休み方・`/distribution` スコア分布・`/weekday` 曜日別・`/balance` 種目バランス・`/momentum` 勢い・`/hour` 時間帯別・`/focus` 弱点集中度・`/grade` グレード・`/records` 軸別記録・`/improve` 改善率・`/tags` タグ集計・`/recent` 直近10本・`/climb` ベスト更新履歴・`/dormant` ブランク種目・`/synergy` 軸の連動・`/gap` 撮影間隔・`/outlier` 外れ値・`/comeback` ブランク明け・`/range` スコア範囲・`/plateau` 停滞判定・`/firstlast` 初回→直近・`/variety` 種目の多様性・`/percentile` 自分の位置・`/efficiency` 伸びの効率・`/heatmap` 撮影ヒートマップ・`/volatility` 振れ幅・`/bestday` ベストデー・`/axisgap` 軸ギャップ・`/depth` セッション位置・`/weekend` 平日vs週末・`/ceiling` 天井と普段・`/peakwindow` ピーク期・`/rhythm` 撮影リズム・`/weaktrend` 弱点軸の推移・`/drought` ベスト更新からの日数・`/sessionbest` 日別ベスト・`/techgap` 種目間ギャップ・`/quality` 撮影品質・`/coverage` 軸カバー率・`/metrics` 生指標・`/genremix` ジャンル配分・`/promix` 比較対象の配分・`/shooting` シュート指標・`/handmix` 利き手内訳・`/tagrate` タグ付け率・`/prouse` 比較したプロ・`/detecttrend` 検出率の推移・`/archive` アーカイブ完全度・`/strongtrend` 強み軸の推移・`/techtrend` 種目別の推移・`/conftrend` 信頼度の推移・`/topclips` トップクリップ・`/floortrend` 床の推移・`/lowclips` 低得点クリップ・`/genretrend` ジャンル別の推移・`/recentbest` 直近ベスト・`/tagperf` タグ有無の点差・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
+        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/sessions` 日別セッション・`/peak` ピーク・`/volume` 練習量・`/recovery` 休み方・`/distribution` スコア分布・`/weekday` 曜日別・`/balance` 種目バランス・`/momentum` 勢い・`/hour` 時間帯別・`/focus` 弱点集中度・`/grade` グレード・`/records` 軸別記録・`/improve` 改善率・`/tags` タグ集計・`/recent` 直近10本・`/climb` ベスト更新履歴・`/dormant` ブランク種目・`/synergy` 軸の連動・`/gap` 撮影間隔・`/outlier` 外れ値・`/comeback` ブランク明け・`/range` スコア範囲・`/plateau` 停滞判定・`/firstlast` 初回→直近・`/variety` 種目の多様性・`/percentile` 自分の位置・`/efficiency` 伸びの効率・`/heatmap` 撮影ヒートマップ・`/volatility` 振れ幅・`/bestday` ベストデー・`/axisgap` 軸ギャップ・`/depth` セッション位置・`/weekend` 平日vs週末・`/ceiling` 天井と普段・`/peakwindow` ピーク期・`/rhythm` 撮影リズム・`/weaktrend` 弱点軸の推移・`/drought` ベスト更新からの日数・`/sessionbest` 日別ベスト・`/techgap` 種目間ギャップ・`/quality` 撮影品質・`/coverage` 軸カバー率・`/metrics` 生指標・`/genremix` ジャンル配分・`/promix` 比較対象の配分・`/shooting` シュート指標・`/handmix` 利き手内訳・`/tagrate` タグ付け率・`/prouse` 比較したプロ・`/detecttrend` 検出率の推移・`/archive` アーカイブ完全度・`/strongtrend` 強み軸の推移・`/techtrend` 種目別の推移・`/conftrend` 信頼度の推移・`/topclips` トップクリップ・`/floortrend` 床の推移・`/lowclips` 低得点クリップ・`/genretrend` ジャンル別の推移・`/recentbest` 直近ベスト・`/tagperf` タグ有無の点差・`/handperf` 利き手別の点差・`/mirrorperf` 反転有無の点差・`/voltrend` 撮影ペースの推移・`/consisttrend` ばらつきの推移・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
       ].join("\n\n") }],
     components: [
       { type: 1, components: [{
@@ -3903,7 +4023,7 @@ export default {
         user_id: userId(interaction) });
       const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport, sessions: handleSessions, peak: handlePeak, volume: handleVolume, recovery: handleRecovery, distribution: handleDistribution, balance: handleBalance, weekday: handleWeekday, focus: handleFocus, hour: handleHour, momentum: handleMomentum, grade: handleGrade, records: handleRecords, improve: handleImprove, tags: handleTags, recent: handleRecent, synergy: handleSynergy, dormant: handleDormant, climb: handleClimb, gap: handleGap, outlier: handleOutlier, comeback: handleComeback, range: handleRange, plateau: handlePlateau, firstlast: handleFirstlast, variety: handleVariety, percentile: handlePercentile, efficiency: handleEfficiency, axisgap: handleAxisgap, bestday: handleBestday, volatility: handleVolatility, heatmap: handleHeatmap, depth: handleDepth, weekend: handleWeekend, ceiling: handleCeiling, peakwindow: handlePeakwindow, rhythm: handleRhythm, weaktrend: handleWeaktrend, drought: handleDrought, sessionbest: handleSessionbest, techgap: handleTechgap, quality: handleQuality, coverage: handleCoverage, metrics: handleMetrics, genremix: handleGenremix, promix: handlePromix, shooting: handleShooting, handmix: handleHandmix, tagrate: handleTagrate, prouse: handleProuse, detecttrend: handleDetecttrend, archive: handleArchive, strongtrend: handleStrongtrend, techtrend: handleTechtrend, conftrend: handleConftrend, topclips: handleTopclips, floortrend: handleFloortrend, lowclips: handleLowclips, genretrend: handleGenretrend, recentbest: handleRecentbest, tagperf: handleTagperf,
+               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport, sessions: handleSessions, peak: handlePeak, volume: handleVolume, recovery: handleRecovery, distribution: handleDistribution, balance: handleBalance, weekday: handleWeekday, focus: handleFocus, hour: handleHour, momentum: handleMomentum, grade: handleGrade, records: handleRecords, improve: handleImprove, tags: handleTags, recent: handleRecent, synergy: handleSynergy, dormant: handleDormant, climb: handleClimb, gap: handleGap, outlier: handleOutlier, comeback: handleComeback, range: handleRange, plateau: handlePlateau, firstlast: handleFirstlast, variety: handleVariety, percentile: handlePercentile, efficiency: handleEfficiency, axisgap: handleAxisgap, bestday: handleBestday, volatility: handleVolatility, heatmap: handleHeatmap, depth: handleDepth, weekend: handleWeekend, ceiling: handleCeiling, peakwindow: handlePeakwindow, rhythm: handleRhythm, weaktrend: handleWeaktrend, drought: handleDrought, sessionbest: handleSessionbest, techgap: handleTechgap, quality: handleQuality, coverage: handleCoverage, metrics: handleMetrics, genremix: handleGenremix, promix: handlePromix, shooting: handleShooting, handmix: handleHandmix, tagrate: handleTagrate, prouse: handleProuse, detecttrend: handleDetecttrend, archive: handleArchive, strongtrend: handleStrongtrend, techtrend: handleTechtrend, conftrend: handleConftrend, topclips: handleTopclips, floortrend: handleFloortrend, lowclips: handleLowclips, genretrend: handleGenretrend, recentbest: handleRecentbest, tagperf: handleTagperf, handperf: handleHandperf, mirrorperf: handleMirrorperf, voltrend: handleVoltrend, consisttrend: handleConsisttrend,
              }[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
@@ -3957,7 +4077,7 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
-  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, handleWarmup, WARMUPS, handleSeason, seasonLines, handleMilestone, milestoneLines, handleCalendar, calendarLines, handleExport, exportLines, handleSessions, sessionLines, handlePeak, peakLines, handleVolume, volumeLines, handleRecovery, recoveryLines, handleDistribution, distributionLines, handleBalance, balanceLines, handleWeekday, weekdayLines, handleFocus, focusLines, handleHour, hourLines, handleMomentum, momentumLines, handleGrade, gradeLines, handleRecords, recordLines, handleImprove, improveLines, handleTags, tagLines, handleRecent, recentLines, handleSynergy, synergyLines, handleDormant, dormantLines, handleClimb, climbLines, handleGap, gapLines, handleOutlier, outlierLines, handleComeback, comebackLines, handleRange, rangeLines, handlePlateau, plateauLines, handleFirstlast, firstlastLines, handleVariety, varietyLines, handlePercentile, percentileLines, handleEfficiency, efficiencyLines, handleAxisgap, axisgapLines, handleBestday, bestdayLines, handleVolatility, volatilityLines, handleHeatmap, heatmapLines, handleDepth, depthLines, handleWeekend, weekendLines, handleCeiling, ceilingLines, handlePeakwindow, peakwindowLines, handleRhythm, rhythmLines, handleWeaktrend, weaktrendLines, handleDrought, droughtLines, handleSessionbest, sessionbestLines, handleTechgap, techgapLines, handleQuality, qualityLines, handleCoverage, coverageLines, handleMetrics, metricsLines, handleGenremix, genremixLines, handlePromix, promixLines, handleShooting, shootingLines, handleHandmix, handmixLines, handleTagrate, tagrateLines, handleProuse, prouseLines, handleDetecttrend, detecttrendLines, handleArchive, archiveLines, handleStrongtrend, strongtrendLines, handleTechtrend, techtrendLines, handleConftrend, conftrendLines, handleTopclips, topclipsLines, handleFloortrend, floortrendLines, handleLowclips, lowclipsLines, handleGenretrend, genretrendLines, handleRecentbest, recentbestLines, handleTagperf, tagperfLines, safeMessageUrl, maxOf, minOf, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
+  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, handleWarmup, WARMUPS, handleSeason, seasonLines, handleMilestone, milestoneLines, handleCalendar, calendarLines, handleExport, exportLines, handleSessions, sessionLines, handlePeak, peakLines, handleVolume, volumeLines, handleRecovery, recoveryLines, handleDistribution, distributionLines, handleBalance, balanceLines, handleWeekday, weekdayLines, handleFocus, focusLines, handleHour, hourLines, handleMomentum, momentumLines, handleGrade, gradeLines, handleRecords, recordLines, handleImprove, improveLines, handleTags, tagLines, handleRecent, recentLines, handleSynergy, synergyLines, handleDormant, dormantLines, handleClimb, climbLines, handleGap, gapLines, handleOutlier, outlierLines, handleComeback, comebackLines, handleRange, rangeLines, handlePlateau, plateauLines, handleFirstlast, firstlastLines, handleVariety, varietyLines, handlePercentile, percentileLines, handleEfficiency, efficiencyLines, handleAxisgap, axisgapLines, handleBestday, bestdayLines, handleVolatility, volatilityLines, handleHeatmap, heatmapLines, handleDepth, depthLines, handleWeekend, weekendLines, handleCeiling, ceilingLines, handlePeakwindow, peakwindowLines, handleRhythm, rhythmLines, handleWeaktrend, weaktrendLines, handleDrought, droughtLines, handleSessionbest, sessionbestLines, handleTechgap, techgapLines, handleQuality, qualityLines, handleCoverage, coverageLines, handleMetrics, metricsLines, handleGenremix, genremixLines, handlePromix, promixLines, handleShooting, shootingLines, handleHandmix, handmixLines, handleTagrate, tagrateLines, handleProuse, prouseLines, handleDetecttrend, detecttrendLines, handleArchive, archiveLines, handleStrongtrend, strongtrendLines, handleTechtrend, techtrendLines, handleConftrend, conftrendLines, handleTopclips, topclipsLines, handleFloortrend, floortrendLines, handleLowclips, lowclipsLines, handleGenretrend, genretrendLines, handleRecentbest, recentbestLines, handleTagperf, tagperfLines, handleHandperf, handperfLines, handleMirrorperf, mirrorperfLines, handleVoltrend, voltrendLines, handleConsisttrend, consisttrendLines, safeMessageUrl, mdText, maxOf, minOf, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
