@@ -1286,3 +1286,22 @@ test("ceilingLines top3 vs median", () => {
   assert.match(out,/天井（上位3本平均）: \*\*92\.0点\*\*/);
   assert.match(out,/波が大きい/);
 });
+
+test("peakwindowLines rolling5 best period", () => {
+  const rows=[50,52,54,56,58,90,92,94,96,98].map((o,i)=>({ts:`2026-12-${String(i+1).padStart(2,"0")}T03:00:00Z`,overall:o}));
+  const out=__test.peakwindowLines(rows).join("\n");
+  assert.match(out,/ピーク期（5本平均）/); assert.match(out,/今がほぼピーク期/);
+});
+
+test("rhythmLines interval regularity", () => {
+  const rows=Array.from({length:7},(_,i)=>({ts:`2026-12-${String(1+i*2).padStart(2,"0")}T03:00:00Z`,overall:60}));
+  const out=__test.rhythmLines(rows).join("\n");
+  assert.match(out,/中央値 \*\*2\.0日\*\*/); assert.match(out,/かなり規則的/);
+});
+
+test("weaktrendLines weakest axis first half vs recent", () => {
+  const rows=Array.from({length:8},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,overall:60,
+    axes:{stance:i<4?40:55,vision:80}}));
+  const out=__test.weaktrendLines(rows).join("\n");
+  assert.match(out,/40→\*\*55点\*\*/); assert.match(out,/底上げが進んでる/);
+});

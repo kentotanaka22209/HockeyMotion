@@ -1700,3 +1700,29 @@ class RedactOAuthSupabaseTest(unittest.TestCase):
                             +" dop_v1_"+"d"*24+" EAACEdEose0cBA"+"e"*24)
         for frag in ("GOCSPX","ya29","sbp_","dop_v1","EAACEdEose0cBA"):
             self.assertNotIn(frag,out)
+
+
+class SameSideTorsoTest(unittest.TestCase):
+    def test_one_hip_snap_pulled_to_boundary(self):
+        import accuracy, math
+        keys=["l_shoulder","r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(15):
+            l_hip=[95.0,300.0,0.95]
+            if i==7: l_hip=[95.0,620.0,0.95]  # one hip snaps down
+            raw.append({"l_shoulder":[90.0,100.0,0.95],"r_shoulder":[190.0,100.0,0.95],
+                        "l_hip":l_hip,"r_hip":[185.0,300.0,0.95]})
+        out=accuracy.refine_poses(raw,keys,30.0)
+        d=math.hypot(out[7]["l_hip"][0]-out[7]["l_shoulder"][0],
+                     out[7]["l_hip"][1]-out[7]["l_shoulder"][1])
+        self.assertLess(d,340)  # boundary 1.4*~200=280, smoothing slack
+
+
+class RedactResendMailgunTest(unittest.TestCase):
+    def test_redact(self):
+        import security
+        out=security.redact("re_"+"a"*24+" key-"+"0123456789abcdef"*2
+                            +" pscale_tkn_"+"b"*24+" dp.st."+"c"*24
+                            +" hvs."+"d"*24)
+        for frag in ("re_aaa","key-0123","pscale","dp.st","hvs."):
+            self.assertNotIn(frag,out)
