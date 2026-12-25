@@ -21,6 +21,7 @@ YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com",
                  "youtube-nocookie.com", "www.youtube-nocookie.com"}
 MAX_VIDEO_SEC = 60.0
 MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024  # matches Worker MAX_VIDEO_BYTES
+NO_MENTIONS = {"parse": []}  # user text (filenames/titles) must never ping
 
 
 def _host(url: str) -> str:

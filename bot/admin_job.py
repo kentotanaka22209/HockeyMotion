@@ -45,6 +45,20 @@ def save_manifest(manifest: Dict, path: Path) -> None:
         encoding="utf-8")
 
 
+def _valid_url(url: str) -> bool:
+    from urllib.parse import urlparse
+    try:
+        u = urlparse(url)
+    except ValueError:
+        return False
+    return u.scheme == "https" and bool(u.hostname) and len(url) <= 500
+
+
+def _clean(text: str, limit: int) -> str:
+    # Cap length and neutralize mention/markdown injection in titles.
+    return (text or "").strip().replace("@", "@\u200b")[:limit]
+
+
 def _genre(value: str) -> str:
     return value if value in GENRE_TECHNIQUE else "auto"
 
@@ -55,13 +69,15 @@ def add_template(manifest: Dict, fields: Dict) -> Tuple[bool, str]:
         "pro_custom_" + format(int(time.time() * 1000), "x")
     if any(t.get("id") == pro_id for t in manifest["templates"]):
         return False, f"id `{pro_id}` は既に存在します。"
-    title = (fields.get("title") or "").strip()
+    title = _clean(fields.get("title") or "", 80)
     url = (fields.get("url") or "").strip()
     if not title or not url:
         return False, "タイトルと動画URLは必須です。"
+    if not _valid_url(url):
+        return False, "動画URLはhttps://で始まるURLにしてください。"
     manifest["templates"].append({
         "id": pro_id, "title": title,
-        "subtitle": (fields.get("description") or "").strip(),
+        "subtitle": _clean(fields.get("description") or "", 200),
         "technique": GENRE_TECHNIQUE.get(genre, "stickhandling"),
         "genre": genre, "camera_angle": "front", "surface": "ice",
         "video_file": "", "video_url": url, "overall_score": None,
@@ -77,11 +93,13 @@ def edit_template(manifest: Dict, fields: Dict) -> Tuple[bool, str]:
     if target is None:
         return False, f"id `{pro_id}` は見つかりませんでした。一覧でidを確認してください。"
     changed = []
-    title = (fields.get("title") or "").strip()
+    title = _clean(fields.get("title") or "", 80)
     if title:
         target["title"] = title; changed.append("タイトル")
     url = (fields.get("url") or "").strip()
     if url:
+        if not _valid_url(url):
+            return False, "動画URLはhttps://で始まるURLにしてください。"
         target["video_url"] = url; changed.append("動画URL")
     genre = (fields.get("genre") or "").strip()
     if genre:
@@ -91,7 +109,7 @@ def edit_template(manifest: Dict, fields: Dict) -> Tuple[bool, str]:
         target["genre"] = genre
         target["technique"] = GENRE_TECHNIQUE[genre]
         changed.append("ジャンル")
-    description = (fields.get("description") or "").strip()
+    description = _clean(fields.get("description") or "", 200)
     if description:
         target["subtitle"] = description; changed.append("説明")
     if not changed:

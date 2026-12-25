@@ -437,7 +437,9 @@ def reliability_grade(detection_rate: float, frame_count: int,
         grade, note = "中", "概ね信頼できます。全身が大きく映るとさらに安定します"
     else:
         grade, note = "低", "参考値です。全身が画面いっぱいに映る動画で再解析がおすすめ"
-    label = f"信頼度 {grade}"
+    # Score uncertainty band: poor detection / short clips widen it.
+    margin = 3 if grade == "高" else 6 if grade == "中" else 12
+    label = f"信頼度 {grade}（スコア±{margin}点目安）"
     if puck_rate is not None:
         label += f"（パック追跡 {float(puck_rate):.0%}）"
-    return {"grade": grade, "label": label, "note": note}
+    return {"grade": grade, "label": label, "note": note, "score_margin": margin}

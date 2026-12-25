@@ -74,7 +74,7 @@ def post_message(channel_id: str, content: str,
                  embeds: Optional[List[Dict]] = None,
                  components: Optional[List[Dict]] = None) -> Dict:
     if files:
-        payload = {"content": content[:2000]}
+        payload = {"content": content[:2000], "allowed_mentions": {"parse": []}}
         if embeds:
             payload["embeds"] = embeds
         if components:
@@ -85,7 +85,7 @@ def post_message(channel_id: str, content: str,
                         data={"payload_json": json.dumps(payload)},
                         files=multipart)
     else:
-        body = {"content": content[:2000]}
+        body = {"content": content[:2000], "allowed_mentions": {"parse": []}}
         if embeds:
             body["embeds"] = embeds
         if components:
@@ -256,8 +256,11 @@ def download(url: str, dst: Path) -> Path:
 
 def safe_name(filename: str) -> str:
     name = Path(filename or "video.mp4").name
-    name = re.sub(r"[^\w.\-]", "_", name)
-    return name if "." in name else name + ".mp4"
+    name = re.sub(r"[^\w.\-]", "_", name).lstrip(".") or "video"
+    if "." not in name:
+        name += ".mp4"
+    stem, dot, ext = name.rpartition(".")
+    return stem[:60] + dot + ext[:10]
 
 
 def _float_or_none(v) -> Optional[float]:

@@ -111,7 +111,8 @@ def build_payload(message: Dict, mode: str, user_id: str,
         content = f"<@{user_id}> さんの解析結果\n" + content
     if notes:
         content = (content + "\n" + "\n".join(f"※ {n}" for n in notes)).strip()
-    payload: Dict = {"content": content[:2000]}
+    payload: Dict = {"content": content[:2000],
+                     "allowed_mentions": {"parse": [], "users": [user_id] if user_id else []}}
     if message.get("embeds"):
         payload["embeds"] = message["embeds"][:10]
     if message.get("components"):
