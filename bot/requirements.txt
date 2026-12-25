@@ -1,0 +1,5 @@
+discord.py>=2.3
+mediapipe>=0.10
+opencv-python-headless>=4.8
+numpy>=1.26
+Pillow>=10.0

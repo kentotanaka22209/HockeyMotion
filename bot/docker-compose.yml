@@ -1,0 +1,15 @@
+services:
+  hockeymotion-bot:
+    build:
+      context: ..
+      dockerfile: bot/Dockerfile
+    restart: unless-stopped
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:?set DISCORD_TOKEN in bot/.env}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+    volumes:
+      - bot-data:/app/bot/data
+volumes:
+  bot-data:
