@@ -70,9 +70,37 @@ B = _load_builder()
 RULES = json.loads(RULES_PATH.read_text(encoding="utf-8"))
 
 
+MIN_DETECTION_RATE = 0.40
+
+
+class LowDetectionError(ValueError):
+    """Skeleton detection rate below the gate; do not score this clip."""
+
+    def __init__(self, detected: int, total: int):
+        self.detected, self.total = detected, total
+        self.rate = detected / total if total else 0.0
+        super().__init__(
+            f"骨格検出率が低すぎます（{detected}/{total} フレーム、"
+            f"{self.rate:.0%} < {MIN_DETECTION_RATE:.0%}）")
+
+
+def check_detection_rate(detected: int, total: int) -> float:
+    """Gate: raise LowDetectionError when <40% of frames have a skeleton."""
+    rate = detected / total if total else 0.0
+    if rate < MIN_DETECTION_RATE:
+        raise LowDetectionError(detected, total)
+    return rate
+
+
+def mirror_focus(focus: str) -> str:
+    return {"left": "right", "right": "left"}.get(focus, focus)
+
+
 def normalize_video(src: Path, dst: Path, start: float = 0.0,
-                    end: Optional[float] = None, max_sec: float = 15.0) -> Path:
-    """Trim to [start, end] (max 15s), fit within 1280x720, 30fps, no audio."""
+                    end: Optional[float] = None, max_sec: float = 15.0,
+                    mirror: bool = False) -> Path:
+    """Trim to [start, end] (max 15s), fit within 1280x720, 30fps, no audio.
+    mirror=True horizontally flips (L/R re-analysis, handedness swaps)."""
     dur = max_sec
     if end is not None and end > start:
         dur = min(max_sec, end - start)
@@ -80,7 +108,8 @@ def normalize_video(src: Path, dst: Path, start: float = 0.0,
     # during transcode; output is upright 720p/30fps, rotate tag cleared.
     cmd = [B.find_ffmpeg(), "-y", "-ss", f"{max(0.0, start):.2f}", "-i", str(src),
            "-t", f"{dur:.2f}",
-           "-vf", "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,fps=30",
+           "-vf", ("hflip," if mirror else "") +
+                  "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,fps=30",
            "-metadata:s:v", "rotate=0",
            "-c:v", "libx264", "-preset", "fast", "-crf", "23",
            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(dst)]
@@ -156,8 +185,7 @@ def extract_poses_focus(video_path: Path, focus: str = "center"):
             raw.append(best); raw_k3.append(best_k3); idx += 1
     cap.release()
     if detected < 4:
-        raise ValueError(f"選手を検出できませんでした（検出 {detected}/{len(raw)} フレーム）。"
-                         "全身が映るクリップか focus 指定を試してください。")
+        raise LowDetectionError(detected, len(raw))
     # Low-confidence landmarks (visibility<0.5) are treated as missing
     # per-key and linearly interpolated between confident frames.
     for key in B.POSE_KEYS:
@@ -380,14 +408,19 @@ def comparison_diffs(mine: Dict, pro: Dict) -> List[Dict]:
 
 def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
                   start: float = 0.0, end: Optional[float] = None,
-                  focus: str = "center", title: str = "解析") -> Dict:
+                  focus: str = "center", title: str = "解析",
+                  mirror: bool = False) -> Dict:
     """Full pipeline. Returns dict with doc (hymotion-v2), pro_doc,
     pro_video path, normalized video path, dtw map/distance, diffs,
     detection rate."""
     workdir.mkdir(parents=True, exist_ok=True)
-    norm = normalize_video(src, workdir / "normalized.mp4", start, end)
+    norm = normalize_video(src, workdir / "normalized.mp4", start, end,
+                           mirror=mirror)
+    if mirror:
+        focus = mirror_focus(focus)
     poses, knees, frames_bgr, w, h, fps, detected = extract_poses_focus(norm, focus)
-    handed = "right"
+    rate = check_detection_rate(detected, len(poses))  # gate before scoring
+    handed = "left" if mirror else "right"
     tracks = B.estimate_stick_and_puck(poses, frames_bgr, "ice_black", handed, w, h)
     genre = drill if drill in GENRES else (
         TECHNIQUE_GENRE.get(drill) if drill in TECHNIQUES else "auto")
@@ -408,6 +441,8 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             sum(axes[a] * wgt for a, wgt in weights.items())))
     doc["meta"]["genre"] = genre
     doc["meta"]["genre_label"] = GENRES[genre]["label"]
+    doc["meta"]["mirror"] = bool(mirror)
+    doc["meta"]["detection_rate"] = round(rate, 3)
     pro_doc, pro_video = load_pro(technique)
     amap, dist = dtw_align(doc, pro_doc)
     diffs = comparison_diffs(doc, pro_doc)
@@ -418,4 +453,5 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             "normalized": norm, "frames_bgr": frames_bgr,
             "dtw_map": amap, "dtw_distance": dist, "diffs": diffs,
             "detected": detected, "frame_count": len(poses),
+            "detection_rate": rate, "mirror": bool(mirror),
             "technique": technique, "genre": genre}

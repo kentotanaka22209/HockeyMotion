@@ -101,16 +101,67 @@ def post_long(channel_id: str, text: str):
         post_message(channel_id, text[i:i + CHUNK])
 
 
-def edit_original(application_id: str, interaction_token: str, content: str):
-    """Edit the deferred interaction response (webhook form, no bot auth)."""
-    if not application_id or not interaction_token:
-        return
-    resp = requests.patch(
-        f"{API}/webhooks/{application_id}/{interaction_token}/messages/@original",
-        json={"content": content[:2000]}, timeout=30)
-    if not resp.ok:
-        print(f"edit @original failed {resp.status_code}: {resp.text[:200]}",
-              file=sys.stderr)
+def edit_original(application_id: str, interaction_token: str, content: str,
+                  channel_id: str = ""):
+    """Edit deferred response; on expired token (401/404) post to the
+    channel with the Bot token instead (interaction_notify)."""
+    from interaction_notify import edit_original as _edit
+    _edit(application_id, interaction_token, content, channel_id)
+
+
+def score_band_color(overall: int, is_pb: bool = False) -> int:
+    if is_pb or overall >= 85:
+        return COLOR_GREEN
+    if overall >= 70:
+        return COLOR_BLUE
+    if overall >= 50:
+        return COLOR_AMBER
+    return COLOR_RED
+
+
+def result_embed(overall: int, is_pb: bool, prev_best, cues: str,
+                 top_fix: str) -> Dict:
+    if prev_best is None:
+        best_text = "初記録"
+    else:
+        delta = overall - prev_best
+        best_text = f"{prev_best}点（{delta:+d}）"
+    return {
+        "title": f"{'🏆 自己ベスト更新！' if is_pb else '🏒 解析完了'} "
+                 f"{overall}/100",
+        "description": cues[:4000],
+        "color": score_band_color(overall, is_pb),
+        "fields": [
+            {"name": "今回", "value": f"**{overall}点**", "inline": True},
+            {"name": "自己ベスト比", "value": best_text, "inline": True},
+            {"name": "最優先改善", "value": top_fix[:200], "inline": True},
+        ],
+    }
+
+
+def low_detection_result(exc, filename: str) -> Dict:
+    """Gate result: no score, shooting tips instead (not saved to history)."""
+    embed = {
+        "title": "📷 骨格を十分に検出できませんでした",
+        "description": (
+            f"検出率 {exc.rate:.0%}（{exc.detected}/{exc.total}フレーム）で、"
+            "採点できる水準（40%以上）に届きませんでした。"
+            "全身が映っていない、遠すぎる、暗い、他の選手と重なっている、"
+            "などの可能性があります。\n\n"
+            "**撮影のコツ**\n"
+            "- 頭からスケートまで全身が入る距離で撮る\n"
+            "- 選手が画面の1/3〜1/2くらいの大きさになる位置\n"
+            "- 明るい場所で、逆光を避ける\n"
+            "- 対象の選手が他の人と重ならない時間帯を切り取る\n"
+            "- `/analyze` の focus（左/中央/右）で対象を指定する"),
+        "color": COLOR_AMBER,
+    }
+    return {"text": "", "embeds": [embed], "components": None, "files": [],
+            "thread_name": f"解析 {filename}",
+            "summary": {"gated": True, "detected": exc.detected,
+                        "frames": exc.total,
+                        "detection_rate": round(exc.rate, 3)}}
+
 
 
 def download(url: str, dst: Path) -> Path:
@@ -144,11 +195,17 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
         src = download(args.video_url, work / safe_name(args.filename))
     else:
         raise ValueError("video_url / video_file がありません")
-    result = pipeline.analyze_video(
-        src, work / "pipeline",
-        args.drill or None,
-        _float_or_none(args.start) or 0.0, _float_or_none(args.end),
-        args.focus or "center", safe_name(args.filename or src.name))
+    mirror = bool(getattr(args, "mirror", False))
+    try:
+        result = pipeline.analyze_video(
+            src, work / "pipeline",
+            args.drill or None,
+            _float_or_none(args.start) or 0.0, _float_or_none(args.end),
+            args.focus or "center", safe_name(args.filename or src.name),
+            mirror=mirror)
+    except pipeline.LowDetectionError as exc:
+        return low_detection_result(
+            exc, safe_name(args.filename or src.name))
     # History: bot/data/history.json, committed back by the workflow.
     import drills
     import history as hist
@@ -168,12 +225,23 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                         encoding="utf-8")
     overall = result["doc"]["scores"]["overall"]
     is_pb = prev_best is not None and overall > prev_best["overall"]
-    warns = [x for x in result["diffs"] if x["severity"] in ("warn", "bad")]
-    embed = {"title": f"{'🏆 自己ベスト更新！' if is_pb else '🏒 解析完了'} "
-                      f"{overall}/100",
-             "description": cues[:4000],
-             "color": COLOR_GREEN if is_pb else (COLOR_AMBER if warns else COLOR_BLUE)}
-    entry = hist.make_entry(result["doc"], user_id=getattr(args, "user_id", "") or None)
+    axis = drills.weakest_axis(result["doc"])
+    top_fix = (f"{drills.AXIS_LABELS[axis]}"
+               f"（{result['doc']['scores']['axes'][axis]}点）")
+    embed = result_embed(overall, is_pb,
+                         prev_best["overall"] if prev_best else None,
+                         cues, top_fix)
+    source = None
+    if args.video_url:
+        source = {"video_url": args.video_url,
+                  "filename": safe_name(args.filename or src.name),
+                  "drill": args.drill or result.get("genre") or "",
+                  "focus": args.focus or "center",
+                  "start": args.start or "", "end": args.end or "",
+                  "mirror": mirror}
+    entry = hist.make_entry(result["doc"],
+                            user_id=getattr(args, "user_id", "") or None,
+                            source=source)
     ref = f"{entry['id']}:{result['technique']}:{overall}"
     if getattr(args, "user_id", ""):
         ref += f":{args.user_id}"  # owner check in Worker
@@ -182,6 +250,8 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
          "custom_id": f"result:dm:{ref}"},
         {"type": 2, "style": 2, "label": "🌐 全体に共有",
          "custom_id": f"result:share:{ref}"},
+        {"type": 2, "style": 2, "label": "🔁 L/R反転で再解析",
+         "custom_id": f"result:mirror:{ref}"},
     ]}]
     return {"text": "", "embeds": [embed], "components": components,
             "files": [keyframes, card, overlay, compare, doc_json],
@@ -191,7 +261,9 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                         "prev_best": prev_best["overall"] if prev_best else None,
                         "genre": result.get("genre"),
                         "detected": result["detected"],
-                        "frames": result["frame_count"]},
+                        "frames": result["frame_count"],
+                        "detection_rate": round(result["detection_rate"], 3),
+                        "mirror": mirror},
             "_entry": entry, "_entries": entries,
             "_hist_path": hist_path, "_doc": result["doc"]}
 
@@ -240,6 +312,9 @@ def parse_args(argv=None):
     p.add_argument("--start", default=env("JOB_START", ""))
     p.add_argument("--end", default=env("JOB_END", ""))
     p.add_argument("--focus", default=env("JOB_FOCUS", ""))
+    p.add_argument("--mirror", action="store_true",
+                   default=env("JOB_MIRROR", "").lower() in ("1", "true", "yes"),
+                   help="左右反転して再解析（利き手入替）")
     p.add_argument("--channel-id", default=env("JOB_CHANNEL_ID", ""))
     p.add_argument("--guild-id", default=env("JOB_GUILD_ID", ""))
     p.add_argument("--user-id", default=env("JOB_USER_ID", ""))
@@ -257,10 +332,10 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     if not args.dry_run:
         edit_original(args.application_id, args.interaction_token,
-                      "📥 受付しました。ジョブを開始します…")
+                      "📥 受付しました。ジョブを開始します…", args.channel_id)
         edit_original(args.application_id, args.interaction_token,
                       "🔍 解析中です（数十秒〜数分）…" if args.command == "analyze"
-                      else "🔍 処理中です…")
+                      else "🔍 処理中です…", args.channel_id)
     try:
         with tempfile.TemporaryDirectory(prefix="hm-job-") as td:
             result = JOBS[args.command](args, Path(td), out)
@@ -275,7 +350,7 @@ def main(argv=None) -> int:
                 except Exception as post_exc:
                     print(f"error post failed: {post_exc}", file=sys.stderr)
             edit_original(args.application_id, args.interaction_token,
-                          f"❌ 失敗しました: {str(exc)[:300]}")
+                          f"❌ 失敗しました: {str(exc)[:300]}", args.channel_id)
             Path(os.environ.get("HM_NOTIFIED_FILE", "/tmp/hm_notified")).write_text("1")
         return 1
     summary = {"command": args.command, "out_dir": str(out),
@@ -292,10 +367,10 @@ def main(argv=None) -> int:
         print("channel_id がないため投稿できません", file=sys.stderr)
         return 1
     edit_original(args.application_id, args.interaction_token,
-                  "📤 解析完了。結果を投稿中です…")
+                  "📤 解析完了。結果を投稿中です…", args.channel_id)
     thread_id = create_thread(args.channel_id, result["thread_name"])
-    if result["files"]:
-        sent = post_message(thread_id, result["text"], result["files"],
+    if result["files"] or result.get("embeds"):
+        sent = post_message(thread_id, result["text"], result["files"] or None,
                             embeds=result.get("embeds"),
                             components=result.get("components"))
     else:
@@ -319,7 +394,7 @@ def main(argv=None) -> int:
     link = (f"https://discord.com/channels/{args.guild_id}/{thread_id}"
             if args.guild_id else f"<#{thread_id}>")
     edit_original(args.application_id, args.interaction_token,
-                  f"✅ 完了しました: {link}")
+                  f"✅ 完了しました: {link}", args.channel_id)
     print(json.dumps(summary, ensure_ascii=False))
     return 0
 

@@ -108,15 +108,12 @@ def delete_template(manifest: Dict, fields: Dict) -> Tuple[bool, str]:
 ACTIONS = {"add": add_template, "edit": edit_template, "delete": delete_template}
 
 
-def edit_original(application_id: str, token: str, content: str) -> None:
-    if not application_id or not token:
-        return
-    try:
-        requests.patch(
-            f"{API}/webhooks/{application_id}/{token}/messages/@original",
-            json={"content": content}, timeout=30)
-    except Exception as exc:  # notification failure must not fail the job
-        print(f"edit @original failed: {exc}", file=sys.stderr)
+def edit_original(application_id: str, token: str, content: str,
+                  channel_id: str = "") -> None:
+    # Fallback channel (admin panel channel) via env when token expired.
+    from interaction_notify import edit_original as _edit
+    _edit(application_id, token, content,
+          channel_id or os.environ.get("JOB_CHANNEL_ID", ""))
 
 
 def main(env: Optional[Dict] = None) -> int:

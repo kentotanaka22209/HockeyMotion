@@ -28,10 +28,24 @@ PANEL = {
             "結果は「📩 DMに送る」「🌐 全体に共有」ボタンで送れます。"),
         "color": 0x38BDF8,
     }],
-    "components": [{"type": 1, "components": [
-        {"type": 2, "style": 1, "label": "🔒 プライベート解析チャンネルを作る",
-         "custom_id": "panel:private"},
-    ]}],
+    "components": [
+        {"type": 1, "components": [{
+            "type": 3, "custom_id": "panel:genre",
+            "placeholder": "ジャンルを選ぶ（解析精度UP）",
+            "options": [
+                {"label": "⛸️ スケート", "value": "skate"},
+                {"label": "🏒 ハンドリング", "value": "handling"},
+                {"label": "⛸️🏒 スケート+ハンドリング", "value": "skate_handling"},
+                {"label": "🥅 シュート", "value": "shooting"},
+                {"label": "🎯 パス", "value": "passing"},
+                {"label": "🤖 自動判定", "value": "auto"},
+            ]}]},
+        {"type": 1, "components": [
+            {"type": 2, "style": 1,
+             "label": "🔒 プライベート解析チャンネルを作る",
+             "custom_id": "panel:private"},
+        ]},
+    ],
 }
 
 

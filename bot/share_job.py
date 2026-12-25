@@ -153,11 +153,10 @@ def react(channel_id: str, message_id: str, emoji: str):
                     f"/reactions/{quote(emoji)}/@me")
 
 
-def edit_original(application_id: str, token: str, content: str):
-    if not application_id or not token:
-        return
-    requests.patch(f"{API}/webhooks/{application_id}/{token}/messages/@original",
-                   json={"content": content[:2000]}, timeout=30)
+def edit_original(application_id: str, token: str, content: str,
+                  channel_id: str = ""):
+    from interaction_notify import edit_original as _edit
+    _edit(application_id, token, content, channel_id)
 
 
 def main() -> int:
@@ -187,14 +186,14 @@ def main() -> int:
         done = ("📩 DMに結果をコピー送信しました。" if mode == "dm"
                 else f"🌐 <#{target}> に結果をコピー共有しました"
                      "（元チャンネルを削除しても残ります）。")
-        edit_original(app_id, token, done)
+        edit_original(app_id, token, done, src_channel)
         print(json.dumps({"mode": mode, "target": target,
                           "message_id": sent.get("id"), "notes": notes},
                          ensure_ascii=False))
         return 0
     except Exception as exc:
         print(f"share job failed: {exc}", file=sys.stderr)
-        edit_original(app_id, token, f"❌ コピーに失敗しました: {str(exc)[:500]}")
+        edit_original(app_id, token, f"❌ コピーに失敗しました: {str(exc)[:500]}", src_channel)
         Path(os.environ.get("HM_NOTIFIED_FILE", "/tmp/hm_notified")).write_text("1")
         return 1
 

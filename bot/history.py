@@ -38,7 +38,8 @@ def save(entries: List[Dict], path: Path = DEFAULT_PATH) -> Path:
 
 
 def make_entry(doc: Dict, message_url: Optional[str] = None,
-               user_id: Optional[str] = None) -> Dict:
+               user_id: Optional[str] = None,
+               source: Optional[Dict] = None) -> Dict:
     return {
         "id": uuid.uuid4().hex[:12],
         "genre": doc["meta"].get("genre", "auto"),
@@ -51,6 +52,10 @@ def make_entry(doc: Dict, message_url: Optional[str] = None,
                      "weight_transfer_vel", "quick_release_ms")},
         "message_url": message_url,
         "user_id": user_id or None,
+        # Source clip info so the 🔁 L/R mirror button can re-analyze.
+        # Discord CDN URLs expire after a while; re-analysis may then fail
+        # and the user re-uploads.
+        "source": source or None,
     }
 
 
