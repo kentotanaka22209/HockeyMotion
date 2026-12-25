@@ -1119,3 +1119,33 @@ class ProForumPanelTest(unittest.TestCase):
         self.assertIn("プロ動画フォーラム",panel["embeds"][0]["title"])
         ids=[c["custom_id"] for c in panel["components"][0]["components"]]
         self.assertIn("help:pro",ids)
+
+class NoMentionsTest(unittest.TestCase):
+    def test_constant(self):
+        from security import NO_MENTIONS
+        self.assertEqual(NO_MENTIONS, {"parse": []})
+
+class AdminValidationTest(unittest.TestCase):
+    def test_rejects_non_https_and_mention_title(self):
+        import admin_job
+        m = {"templates": []}
+        ok, _ = admin_job.add_template(m, {"title": "@everyone x",
+            "url": "javascript:alert(1)", "genre": "skate"})
+        self.assertFalse(ok)
+        ok, _ = admin_job.add_template(m, {"title": "@everyone x",
+            "url": "https://example.com/v.mp4", "genre": "skate"})
+        self.assertTrue(ok)
+        self.assertNotIn("@everyone", m["templates"][0]["title"])
+
+class ReliabilityMarginTest(unittest.TestCase):
+    def test_margin_widens_with_poor_detection(self):
+        import accuracy
+        self.assertEqual(accuracy.reliability_grade(0.95, 120)["score_margin"], 3)
+        self.assertEqual(accuracy.reliability_grade(0.5, 20)["score_margin"], 12)
+
+class SafeNameTest(unittest.TestCase):
+    def test_caps_and_strips(self):
+        import run_job
+        self.assertEqual(run_job.safe_name("../../etc/passwd"), "passwd.mp4")
+        self.assertLessEqual(len(run_job.safe_name("a" * 300 + ".mp4")), 71)
+        self.assertEqual(run_job.safe_name(".hidden"), "hidden.mp4")

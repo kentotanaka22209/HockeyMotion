@@ -758,3 +758,14 @@ test("/compare diffs own last two of same technique", async () => {
   assert.match(text, /60点 → \*\*72点\*\*（\+12点）/);
   assert.ok(!text.includes("99"));
 });
+
+test("verify button double-tap is rate limited", async () => {
+  mockFetch(() => ({}));
+  const env = { ...ENV, VERIFIED_ROLE_ID: "role1" };
+  const c1 = ctx();
+  await __test.handleComponent(env, interaction("panel:verify", "spam1"), c1);
+  await Promise.all(c1.pending);
+  const resp = await __test.handleComponent(env,
+    interaction("panel:verify", "spam1"), ctx());
+  assert.match((await body(resp)).data.content, /連打防止/);
+});
