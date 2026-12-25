@@ -592,9 +592,11 @@ test("channel gate: private channels and their threads pass, others guided", asy
     "panel:private");
   // genre select placeholder is private-channel wording
   assert.match(__test.genreSelect().components[0].placeholder, /任意/);
-  // lookup failure fails open
+  // lookup failure fails closed (no spam via unverifiable channel)
   mockFetch(() => ({ ok: false, status: 500, text: "err" }));
-  assert.equal(await __test.checkChannelGate(ENV, cmdIn("analyze", "unknown9")), null);
+  const blocked = await body(await __test.checkChannelGate(ENV,
+    cmdIn("analyze", "unknown9")));
+  assert.match(blocked.data.content, /確認できませんでした/);
 });
 
 test("pro selection gate: custom needs pro_video, template needs choice", async () => {

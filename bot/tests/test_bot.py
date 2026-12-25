@@ -1049,3 +1049,36 @@ class PersonalBestScopeTest(unittest.TestCase):
             history.best(entries, "stickhandling", "me")["overall"], 80)
         self.assertEqual(
             history.best(entries, "stickhandling")["overall"], 99)
+
+class ClassifyConfidenceTest(unittest.TestCase):
+    def test_range(self):
+        import pipeline
+        poses=[{"l_hip":[100+i*5,200],"r_hip":[140+i*5,200],"l_ankle":[100,400],"r_ankle":[160,400],"l_wrist":[120,250],"r_wrist":[180,250]} for i in range(30)]
+        tracks=[{"puck":[150+i*3,420]} for i in range(30)]
+        tech,conf,runner=pipeline.classify_with_confidence(poses,tracks,640,480,30)
+        self.assertIn(tech, pipeline.TECHNIQUES)
+        self.assertTrue(0<=conf<=1)
+
+class PoseCacheTest(unittest.TestCase):
+    def test_roundtrip_and_key_mismatch(self):
+        import pipeline, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            cp = Path(td) / "c.json"
+            poses = [{"nose": [1, 2, 0.9]}]
+            pipeline.save_pose_cache(cp, "k1", poses, [(100.0, 110.0)], 640, 480, 30.0, 1)
+            hit = pipeline.load_pose_cache(cp, "k1")
+            self.assertEqual(hit[0], poses); self.assertEqual(hit[5], 1)
+            self.assertIsNone(pipeline.load_pose_cache(cp, "other"))
+
+class ConfidenceBlendTest(unittest.TestCase):
+    def test_low_confidence_smoothed_more(self):
+        import accuracy
+        raw=[]
+        for i in range(60):
+            jitter = 30 if i%2 else -30
+            raw.append({"l_wrist":[100+jitter,100,0.55],"r_wrist":[100+jitter,100,0.95]})
+        out=accuracy.refine_poses(raw,["l_wrist","r_wrist"],30.0)
+        import statistics
+        low=statistics.pstdev([p["l_wrist"][0] for p in out[5:-5]])
+        high=statistics.pstdev([p["r_wrist"][0] for p in out[5:-5]])
+        self.assertLess(low, high)
