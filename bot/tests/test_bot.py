@@ -851,6 +851,19 @@ class AccuracyTest(unittest.TestCase):
         blank = [np.full((480, 854, 3), 220, np.uint8) for _ in range(60)]
         self.assertIsNone(accuracy.detect_puck_track(blank, poses, tracks))
 
+    def test_puck_candidate_area_plausibility(self):
+        # A big dark blob (skate/shadow) right at the blade must not
+        # outrank a puck-sized blob a bit farther away.
+        import cv2
+        import numpy as np
+        import accuracy
+        f = np.full((480, 854, 3), 220, np.uint8)
+        cv2.circle(f, (400, 410), 19, (10, 10, 10), -1)   # skate-sized
+        cv2.circle(f, (460, 410), 11, (10, 10, 10), -1)   # puck-sized
+        cands = accuracy._dark_blob_candidates(f, 400, 400, 130, 150)
+        self.assertGreaterEqual(len(cands), 2)
+        self.assertAlmostEqual(float(cands[0][0][0]), 460, delta=4)
+
     def test_shooting_in_embed_and_history(self):
         import history
         import run_job
@@ -1726,3 +1739,12 @@ class RedactResendMailgunTest(unittest.TestCase):
                             +" hvs."+"d"*24)
         for frag in ("re_aaa","key-0123","pscale","dp.st","hvs."):
             self.assertNotIn(frag,out)
+
+
+class RedactFigmaReplicateTest(unittest.TestCase):
+    def test_redact(self):
+        import security
+        out = security.redact("figd_" + "a" * 24 + " r8_" + "b" * 24
+                              + " pplx-" + "c" * 24 + " gsk_" + "d" * 24)
+        for frag in ("figd_", "r8_bbb", "pplx-", "gsk_"):
+            self.assertNotIn(frag, out)

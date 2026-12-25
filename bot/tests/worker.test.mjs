@@ -1305,3 +1305,33 @@ test("weaktrendLines weakest axis first half vs recent", () => {
   const out=__test.weaktrendLines(rows).join("\n");
   assert.match(out,/40→\*\*55点\*\*/); assert.match(out,/底上げが進んでる/);
 });
+
+test("droughtLines days since PB per technique", () => {
+  const now=new Date("2026-12-26T03:00:00Z");
+  const rows=[
+    {ts:"2026-12-01T03:00:00Z",technique:"crossover",overall:90},
+    {ts:"2026-12-10T03:00:00Z",technique:"crossover",overall:80},
+    {ts:"2026-12-24T03:00:00Z",technique:"wrist_shot",overall:70}];
+  const out=__test.droughtLines(rows,now).join("\n");
+  assert.match(out,/クロスオーバー: ベスト \*\*90点\*\*（2026-12-01）から \*\*25日\*\*・その後1本/);
+});
+
+test("sessionbestLines daily best trend", () => {
+  const rows=[];
+  [50,55,60,65,70,75].forEach((o,i)=>{
+    rows.push({ts:`2026-12-0${i+1}T03:00:00Z`,overall:o});
+    rows.push({ts:`2026-12-0${i+1}T04:00:00Z`,overall:o-20});});
+  const out=__test.sessionbestLines(rows).join("\n");
+  assert.match(out,/2026-12-06: ベスト \*\*75点\*\*（2本）/);
+  assert.match(out,/最高到達点が上がってる/);
+});
+
+test("techgapLines strongest vs weakest technique", () => {
+  const rows=[
+    ...[90,92,94].map(o=>({technique:"crossover",overall:o})),
+    ...[50,52,54].map(o=>({technique:"wrist_shot",overall:o})),
+    {technique:"slap_shot",overall:99}];
+  const out=__test.techgapLines(rows).join("\n");
+  assert.match(out,/最強−最弱の差: \*\*40\.0点\*\*/);
+  assert.doesNotMatch(out,/スラップショット/);
+});
