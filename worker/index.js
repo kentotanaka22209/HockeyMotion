@@ -51,7 +51,7 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   skate_handling: ["stickhandling", "crossover", "forward_stride"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export", "sessions", "peak", "volume", "recovery", "distribution", "weekday", "balance", "momentum", "hour", "focus", "grade", "records", "improve", "tags", "recent", "climb", "dormant", "synergy", "gap", "outlier", "range", "comeback", "plateau", "firstlast", "variety", "percentile", "efficiency", "heatmap", "volatility", "bestday", "axisgap", "depth", "weekend", "ceiling", "peakwindow", "rhythm", "weaktrend", "drought", "sessionbest", "techgap", "quality", "coverage", "metrics", "genremix", "promix", "shooting", "handmix", "tagrate"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export", "sessions", "peak", "volume", "recovery", "distribution", "weekday", "balance", "momentum", "hour", "focus", "grade", "records", "improve", "tags", "recent", "climb", "dormant", "synergy", "gap", "outlier", "range", "comeback", "plateau", "firstlast", "variety", "percentile", "efficiency", "heatmap", "volatility", "bestday", "axisgap", "depth", "weekend", "ceiling", "peakwindow", "rhythm", "weaktrend", "drought", "sessionbest", "techgap", "quality", "coverage", "metrics", "genremix", "promix", "shooting", "handmix", "tagrate", "prouse", "detecttrend", "archive", "strongtrend"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -458,6 +458,10 @@ const COMMAND_CHANNELS = {
   shooting: ["growth_log", "home", "private", "thread"],
   handmix: ["growth_log", "home", "private", "thread"],
   tagrate: ["growth_log", "home", "private", "thread"],
+  prouse: ["growth_log", "home", "private", "thread"],
+  detecttrend: ["growth_log", "home", "private", "thread"],
+  archive: ["growth_log", "home", "private", "thread"],
+  strongtrend: ["growth_log", "home", "private", "thread"],
   variety: ["growth_log", "home", "private", "thread"],
   firstlast: ["growth_log", "home", "private", "thread"],
   plateau: ["growth_log", "home", "private", "thread"],
@@ -880,7 +884,7 @@ function goalLines(rows, target) {
       lines.push(`直近の伸び 約+${slope.toFixed(1)}点/本 → このペースで約**${Math.ceil(gap / slope)}本**（目安）`);
     else lines.push("直近は横ばい。弱点軸のドリル（/drill）で1点集中がおすすめ。");
   }
-  const weak = {};
+  const weak = Object.create(null);
   for (const e of recent) for (const [ax, v] of Object.entries(e.axes ?? {}))
     (weak[ax] ??= []).push(v);
   const weakSorted = Object.entries(weak)
@@ -932,7 +936,7 @@ async function handleDrill(env, interaction) {
     return embedReply("🏋️ 今日のドリル",
       "記録がまだありません。まず1本解析すると、弱点軸に合わせたメニューを出します。\n" +
       "とりあえず: 低姿勢保持60秒×3 / ヘッドアップ反復60秒×3", COLOR_AMBER, true);
-  const avg = {};
+  const avg = Object.create(null);
   for (const e of recent) for (const [ax, v] of Object.entries(e.axes))
     if (Number.isFinite(v)) (avg[ax] ??= []).push(v);
   const sorted = Object.entries(avg)
@@ -1011,12 +1015,12 @@ function reportLines(entries, now = new Date()) {
   if (w28.length) {
     const best = w28.reduce((a,e)=>e.overall>a.overall?e:a);
     lines.push(`28日ベスト: **${best.overall}点**（${TECH_LABELS[best.technique] ?? best.technique} ${String(best.ts).slice(0,10)}）`);
-    const axes = {};
+    const axes = Object.create(null);
     for (const e of w28) for (const [ax,v] of Object.entries(e.axes ?? {}))
       if (Number.isFinite(v)) (axes[ax] ??= []).push(v);
     const sorted = Object.entries(axes).map(([ax,vs])=>[ax,vs.reduce((a,b)=>a+b,0)/vs.length]).sort((a,b)=>a[1]-b[1]);
     if (sorted.length) lines.push(`弱点: **${AXIS_LABELS[sorted[0][0]] ?? sorted[0][0]}** ${Math.round(sorted[0][1])}点 / 強み: **${AXIS_LABELS[sorted.at(-1)[0]] ?? sorted.at(-1)[0]}** ${Math.round(sorted.at(-1)[1])}点`);
-    const counts = {};
+    const counts = Object.create(null);
     for (const e of w28) counts[e.technique]=(counts[e.technique]??0)+1;
     lines.push("種目: " + Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([t,c])=>`${TECH_LABELS[t]??t}×${c}`).join("、"));
   }
@@ -1087,7 +1091,7 @@ function todayLines(entries, quiz = [], now = new Date()) {
     "🧠 今日のクイズ: まだ（`/quiz` 1問）");
   if (valid.length) {
     const recent = valid.slice(-5);
-    const axes = {};
+    const axes = Object.create(null);
     for (const e of recent) for (const [ax, v] of Object.entries(e.axes ?? {}))
       if (Number.isFinite(v)) (axes[ax] ??= []).push(v);
     const sorted = Object.entries(axes)
@@ -1188,7 +1192,7 @@ function consistencyLines(entries) {
     `中央値 **${Math.round(med)}点** / 四分位範囲 **${Math.round(q1)}〜${Math.round(q3)}点**（幅${Math.round(iqr)}）`,
     `最小〜最大 ${scores[0]}〜${scores.at(-1)}点（幅${spread}）→ **${grade}**`];
   // Axis with widest IQR is the main source of score swing.
-  const axes={};
+  const axes=Object.create(null);
   for(const e of rows) for(const [ax,v] of Object.entries(e.axes??{}))
     if(Number.isFinite(v)) (axes[ax]??=[]).push(v);
   const swings=Object.entries(axes).filter(([,vs])=>vs.length>=3)
@@ -1256,7 +1260,7 @@ async function handleForecast(env, interaction) {
 function axisLines(entries) {
   const rows=validEntries(entries).filter(e=>e.axes&&typeof e.axes==="object")
     .sort((a,b)=>String(a.ts).localeCompare(String(b.ts))).slice(-15);
-  const agg={};
+  const agg=Object.create(null);
   for(const e of rows) for(const [ax,v] of Object.entries(e.axes))
     if(AXIS_LABELS[ax]&&Number.isFinite(v)&&v>=0&&v<=100) (agg[ax]??=[]).push(v);
   const stats=Object.entries(agg).filter(([,vs])=>vs.length)
@@ -1288,11 +1292,11 @@ async function handleAxis(env, interaction) {
 function planLines(entries, now=new Date()) {
   const valid=validEntries(entries).filter(e=>TECH_LABELS[e.technique]&&jstDay(e.ts))
     .sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
-  const lastByTech={};
+  const lastByTech=Object.create(null);
   for(const e of valid) lastByTech[e.technique]=e.ts;
   const techs=Object.keys(TECH_LABELS).sort((a,b)=>
     String(lastByTech[a]??"").localeCompare(String(lastByTech[b]??"")));
-  const axes={};
+  const axes=Object.create(null);
   for(const e of valid.slice(-10)) for(const [ax,v] of Object.entries(e.axes??{}))
     if(AXIS_LABELS[ax]&&Number.isFinite(v)) (axes[ax]??=[]).push(v);
   const weak=Object.entries(axes)
@@ -1342,7 +1346,7 @@ function seasonLines(entries) {
   const rows=validEntries(entries).filter(e=>jstDay(e.ts))
     .sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
   if(!rows.length) return ["記録がまだありません。まず `/analyze` で1本撮ろう。"];
-  const byMonth={};
+  const byMonth=Object.create(null);
   for(const e of rows){ const m=jstDay(e.ts).slice(0,7); (byMonth[m]??=[]).push(e); }
   const months=Object.keys(byMonth).sort().slice(-6);
   const lines=["月ごとの自分の記録（直近6か月）"];
@@ -1393,7 +1397,7 @@ async function handleMilestone(env, interaction) {
 function calendarLines(entries, now=new Date()) {
   const rows=validEntries(entries).filter(e=>jstDay(e.ts));
   if(!rows.length) return ["記録がまだありません。まず `/analyze` で1本撮ろう。"];
-  const byDay={};
+  const byDay=Object.create(null);
   for(const e of rows){ const d=jstDay(e.ts); (byDay[d]??=[]).push(e); }
   const today=jstDay(now.toISOString());
   const base=new Date(today+"T00:00:00Z").getTime();
@@ -1449,7 +1453,7 @@ async function handleExport(env, interaction) {
 // --- loop14: sessions / peak / volume / recovery (own history only) ---
 function dayGroups(entries){
   const rows=validEntries(entries).filter(e=>jstDay(e.ts));
-  const by={}; for(const e of rows){const d=jstDay(e.ts);(by[d]??=[]).push(e);}
+  const by=Object.create(null); for(const e of rows){const d=jstDay(e.ts);(by[d]??=[]).push(e);}
   return {rows,by,days:Object.keys(by).sort()};
 }
 function sessionLines(entries){
@@ -1775,7 +1779,7 @@ async function handleClimb(env, interaction){
 // /dormant: techniques not filmed recently (or never), longest gap first.
 function dormantLines(entries, now=Date.now()){
   const rows=validEntries(entries).filter(e=>jstDay(e.ts));
-  const last={};
+  const last=Object.create(null);
   for(const e of rows){ const t=new Date(e.ts).getTime();
     if(!last[e.technique]||t>last[e.technique].t) last[e.technique]={t,e}; }
   const lines=Object.keys(TECH_LABELS).map(tech=>{
@@ -1861,7 +1865,7 @@ async function handleOutlier(env, interaction){
 // Quartiles resist one lucky clip better than mean/best alone.
 function rangeLines(entries){
   const rows=validEntries(entries).filter(e=>TECH_LABELS[e.technique]);
-  const by={}; for(const e of rows)(by[e.technique]??=[]).push(e.overall);
+  const by=Object.create(null); for(const e of rows)(by[e.technique]??=[]).push(e.overall);
   const techs=Object.entries(by).filter(([,v])=>v.length>=3);
   if(!techs.length) return ["同じ種目3本以上でスコア範囲が見える（まず `/analyze`）。"];
   const q=(sorted,p)=>sorted[Math.min(sorted.length-1,Math.floor(p*sorted.length))];
@@ -1925,7 +1929,7 @@ async function handlePlateau(env, interaction){
 // /firstlast: first 3 vs latest 3 average per technique.
 function firstlastLines(entries){
   const rows=validEntries(entries).filter(e=>TECH_LABELS[e.technique]&&jstDay(e.ts)).sort((a,b)=>new Date(a.ts)-new Date(b.ts));
-  const by={}; for(const e of rows)(by[e.technique]??=[]).push(e.overall);
+  const by=Object.create(null); for(const e of rows)(by[e.technique]??=[]).push(e.overall);
   const techs=Object.entries(by).filter(([,v])=>v.length>=4);
   if(!techs.length) return ["同じ種目4本以上で初回→直近の伸びが見える（まず `/analyze`）。"];
   const avg=v=>v.reduce((a,b)=>a+b,0)/v.length;
@@ -1946,7 +1950,7 @@ async function handleFirstlast(env, interaction){
 function varietyLines(entries){
   const rows=validEntries(entries).filter(e=>TECH_LABELS[e.technique]);
   if(rows.length<4) return ["記録が4本以上で種目の多様性が見える（まず `/analyze`）。"];
-  const by={}; for(const e of rows) by[e.technique]=(by[e.technique]??0)+1;
+  const by=Object.create(null); for(const e of rows) by[e.technique]=(by[e.technique]??0)+1;
   let h=0; for(const c of Object.values(by)){const p=c/rows.length; h-=p*Math.log(p);}
   const eff=Math.exp(h), kinds=Object.keys(by).length;
   const lines=[`撮影${rows.length}本 / ${kinds}種目 / 実効種目数 **${eff.toFixed(1)}**（偏りが少ないほど種目数に近づく）`];
@@ -1963,7 +1967,7 @@ async function handleVariety(env, interaction){
 // /percentile: own best vs all users' bests (anonymous percentile).
 function percentileLines(entries, uid, settings){
   const rows=validEntries(entries);
-  const best={}; for(const e of rows){ if(!e.user_id) continue;
+  const best=Object.create(null); for(const e of rows){ if(!e.user_id) continue;
     if(e.reliability==="低") continue;
     // Respect leaderboard opt-out for others (self always counted).
     if(e.user_id!==uid && leaderboardOptedOut(settings, e.user_id)) continue;
@@ -2047,7 +2051,7 @@ async function handleVolatility(env, interaction){
 function bestdayLines(entries){
   const rows=validEntries(entries).filter(e=>jstDay(e.ts));
   if(rows.length<4) return ["記録が4本以上でベストデーが見える（まず `/analyze`）。"];
-  const byDay={}; for(const e of rows)(byDay[jstDay(e.ts)]??=[]).push(e.overall);
+  const byDay=Object.create(null); for(const e of rows)(byDay[jstDay(e.ts)]??=[]).push(e.overall);
   const days=Object.entries(byDay).filter(([,v])=>v.length>=2)
     .map(([d,v])=>[d,v.reduce((a,b)=>a+b,0)/v.length,v.length,Math.max(...v)])
     .sort((a,b)=>b[1]-a[1]).slice(0,3);
@@ -2067,7 +2071,7 @@ function axisgapLines(entries){
   const rows=validEntries(entries).filter(e=>e.axes&&typeof e.axes==="object"&&jstDay(e.ts))
     .sort((a,b)=>new Date(a.ts)-new Date(b.ts));
   if(rows.length<6) return ["軸データ付き記録が6本以上で軸ギャップが見える。"];
-  const gapOf=v=>{const m={};for(const e of v)for(const [ax,x] of Object.entries(e.axes))
+  const gapOf=v=>{const m=Object.create(null);for(const e of v)for(const [ax,x] of Object.entries(e.axes))
       if(Number.isFinite(x))(m[ax]??=[]).push(x);
     const av=Object.entries(m).map(([ax,xs])=>[ax,xs.reduce((a,b)=>a+b,0)/xs.length]).sort((a,b)=>a[1]-b[1]);
     return av.length>=2?{weak:av[0],strong:av.at(-1),gap:av.at(-1)[1]-av[0][1]}:null;};
@@ -2089,7 +2093,7 @@ function depthLines(entries){
   const rows=validEntries(entries).filter(e=>jstDay(e.ts))
     .sort((a,b)=>new Date(a.ts)-new Date(b.ts));
   if(rows.length<6) return ["記録が6本以上でセッション内の位置が見える（まず `/analyze`）。"];
-  const buckets=[[],[],[]]; const seen={};
+  const buckets=[[],[],[]]; const seen=Object.create(null);
   for(const e of rows){ const d=jstDay(e.ts); const i=seen[d]=(seen[d]??0)+1;
     buckets[i===1?0:i<=3?1:2].push(e.overall); }
   if(!buckets[1].length&&!buckets[2].length)
@@ -2253,7 +2257,7 @@ function droughtLines(entries, now = new Date()){
   const rows=validEntries(entries).filter(e=>e.technique&&jstDay(e.ts))
     .sort((a,b)=>new Date(a.ts)-new Date(b.ts));
   if(rows.length<3) return ["記録が3本以上でベスト更新からの日数が見える（まず `/analyze`）。"];
-  const byTech={};
+  const byTech=Object.create(null);
   for(const e of rows){ (byTech[e.technique]??=[]).push(e); }
   const stats=Object.entries(byTech).map(([tech,v])=>{
     let best=-1, pb=v[0];
@@ -2281,7 +2285,7 @@ async function handleDrought(env, interaction){
 // less noisy than every clip (warm-up clips drag averages down).
 function sessionbestLines(entries){
   const rows=validEntries(entries).filter(e=>jstDay(e.ts));
-  const byDay={};
+  const byDay=Object.create(null);
   for(const e of rows){ const d=jstDay(e.ts);
     if(!byDay[d]||e.overall>byDay[d].best) byDay[d]={best:e.overall,count:(byDay[d]?.count??0)+1};
     else byDay[d].count++; }
@@ -2309,7 +2313,7 @@ async function handleSessionbest(env, interaction){
 // A big gap usually means practice allocation, not talent.
 function techgapLines(entries){
   const rows=validEntries(entries).filter(e=>e.technique);
-  const byTech={};
+  const byTech=Object.create(null);
   for(const e of rows){ (byTech[e.technique]??=[]).push(e.overall); }
   const stats=Object.entries(byTech).filter(([,v])=>v.length>=3)
     .map(([tech,v])=>({tech,n:v.length,
@@ -2341,7 +2345,7 @@ function qualityLines(entries){
   const counts={"高":0,"中":0,"低":0};
   let unknown=0; const rates=[];
   for(const e of rows){
-    if(e.reliability in counts) counts[e.reliability]++; else unknown++;
+    if(Object.hasOwn(counts,e.reliability)) counts[e.reliability]++; else unknown++;
     const r=typeof e.detection_rate==="number"?e.detection_rate:NaN;
     if(Number.isFinite(r)&&r>=0&&r<=1) rates.push(r);
   }
@@ -2419,7 +2423,7 @@ async function handleMetrics(env, interaction){
 function genremixLines(entries){
   const rows=validEntries(entries).filter(e=>typeof e.genre==="string"&&e.genre);
   if(rows.length<5) return ["記録が5本以上でジャンル配分が見える（まず `/analyze`）。"];
-  const by={};
+  const by=Object.create(null);
   for(const e of rows){ (by[e.genre]??=[]).push(e.overall); }
   const stats=Object.entries(by).map(([g,v])=>({g,n:v.length,
     share:v.length/rows.length,avg:v.reduce((a,b)=>a+b,0)/v.length}))
@@ -2444,8 +2448,8 @@ const PROMODE_LABELS={auto:"自動（内蔵プロ）",template:"テンプレー�
 function promixLines(entries){
   const rows=validEntries(entries);
   if(rows.length<5) return ["記録が5本以上で比較対象の配分が見える（まず `/analyze`）。"];
-  const by={};
-  for(const e of rows){ const m=PROMODE_LABELS[e.pro_mode]?e.pro_mode:(e.pro_mode?"unknown":"none");
+  const by=Object.create(null);
+  for(const e of rows){ const m=Object.hasOwn(PROMODE_LABELS,e.pro_mode)?e.pro_mode:(e.pro_mode?"unknown":"none");
     (by[m]??=[]).push(e.overall); }
   const stats=Object.entries(by).map(([m,v])=>({m,n:v.length,
     share:v.length/rows.length,avg:v.reduce((a,b)=>a+b,0)/v.length}))
@@ -2538,6 +2542,124 @@ async function handleTagrate(env, interaction){
   let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
   const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
   return embedReply("🏷️ タグ付け率", tagrateLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+
+// /prouse: which specific pro reference each clip was compared
+// against (pro_label/pro_id). One reference dominating means scores
+// are comparable; rotating references makes trends hard to read.
+function prouseLines(entries){
+  const rows=validEntries(entries);
+  if(rows.length<5) return ["記録が5本以上で比較したプロの内訳が見える（まず `/analyze`）。"];
+  const by=Object.create(null);
+  for(const e of rows){
+    const label=typeof e.pro_label==="string"&&e.pro_label.trim()?e.pro_label.trim().slice(0,60)
+      :typeof e.pro_id==="string"&&e.pro_id.trim()?e.pro_id.trim().slice(0,60)
+      :e.pro_mode==="none"||!e.pro_mode?"比較なし":"不明";
+    (by[label]??=[]).push(e.overall);
+  }
+  const stats=Object.entries(by).map(([label,v])=>({label,n:v.length,
+    share:v.length/rows.length,avg:v.reduce((a,b)=>a+b,0)/v.length}))
+    .sort((a,b)=>b.n-a.n);
+  const lines=stats.slice(0,5).map(x=>
+    `${x.label}: **${Math.round(100*x.share)}%**（${x.n}本・平均${x.avg.toFixed(1)}点）`);
+  if(stats.length>5) lines.push(`ほか${stats.length-5}種類`);
+  lines.push(stats[0].share>=0.7&&stats[0].label!=="比較なし"?
+    "同じプロとの比較が中心。点数の推移をそのまま読める。":
+    "比較相手が分散してる。推移は `/promix` と合わせて、同じ相手の本同士で読むのが安全。");
+  return lines;
+}
+async function handleProuse(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🎬 比較したプロの内訳", prouseLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /detecttrend: skeleton detection-rate trend, first half vs
+// recent. /quality shows the overall average; this shows whether
+// filming conditions are getting better or worse.
+function detecttrendLines(entries){
+  const rows=validEntries(entries)
+    .filter(e=>typeof e.detection_rate==="number"&&Number.isFinite(e.detection_rate)
+      &&e.detection_rate>=0&&e.detection_rate<=1&&jstDay(e.ts))
+    .sort((a,b)=>new Date(a.ts)-new Date(b.ts));
+  if(rows.length<6) return ["検出率のある記録が6本以上で推移が見える（まず `/analyze`）。"];
+  const half=Math.floor(rows.length/2);
+  const avg=v=>v.reduce((a,e)=>a+e.detection_rate,0)/v.length;
+  const early=avg(rows.slice(0,half)), recent=avg(rows.slice(half));
+  const lowRecent=rows.slice(half).filter(e=>e.detection_rate<0.7).length;
+  const d=100*(recent-early);
+  const lines=[`骨格検出率: ${Math.round(100*early)}% → **${Math.round(100*recent)}%**（${d>=0?"+":""}${d.toFixed(0)}pt）`,
+    `直近で検出率70%未満: **${lowRecent}/${rows.length-half}本**`];
+  lines.push(recent>=0.9?"検出は安定してる。点数の推移をそのまま読める。":
+    d<=-10?"検出率が落ちてる。距離・明るさ・画角を `/checklist` で見直そう。":
+    lowRecent?"一部の本で検出が不安定。その本の点数は±を大きく見て。":
+              "検出率は横ばい。全身が大きく入る距離を意識すると安定する。");
+  return lines;
+}
+async function handleDetecttrend(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🎥 検出率の推移", detecttrendLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /archive: how complete the stored record is (result link, source
+// clip for re-analysis, tags). Missing pieces limit /find, the
+// mirror button and sharing later.
+function archiveLines(entries){
+  const rows=validEntries(entries);
+  if(rows.length<5) return ["記録が5本以上でアーカイブの完全度が見える（まず `/analyze`）。"];
+  const pct=n=>`${n}/${rows.length}本（${Math.round(100*n/rows.length)}%）`;
+  const linked=rows.filter(e=>typeof e.message_url==="string"
+    &&e.message_url.startsWith("https://")).length;
+  const sourced=rows.filter(e=>e.source&&typeof e.source==="object"
+    &&typeof e.source.video_url==="string"
+    &&e.source.video_url.startsWith("https://")).length;
+  const tagged=rows.filter(e=>Array.isArray(e.tags)
+    &&e.tags.some(t=>typeof t==="string"&&t.trim())).length;
+  const lines=[`結果リンクあり: **${pct(linked)}**`,
+    `元動画（再解析用）あり: **${pct(sourced)}**`,
+    `タグ付き: **${pct(tagged)}**`];
+  lines.push(linked===rows.length&&sourced>=rows.length*0.8?
+    "記録はほぼ完全。`/find`・再解析・共有がそのまま使える。":
+    "欠けてる記録がある。古い本はリンク切れ・再解析不可の場合があるので、振り返りは新しい本中心で。");
+  return lines;
+}
+async function handleArchive(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🗄️ アーカイブ完全度", archiveLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /strongtrend: strongest axes trend (mirror of /weaktrend).
+// Knowing whether the weapon is still growing or plateauing tells
+// whether to keep polishing it or shift time to weak axes.
+function strongtrendLines(entries){
+  const rows=validEntries(entries)
+    .filter(e=>e.axes&&typeof e.axes==="object"&&!Array.isArray(e.axes)&&jstDay(e.ts))
+    .sort((a,b)=>new Date(a.ts)-new Date(b.ts));
+  if(rows.length<8) return ["軸データ付き記録が8本以上で強み軸の推移が見える。"];
+  const half=Math.floor(rows.length/2);
+  const avgOf=(v,ax)=>{const xs=v.map(e=>e.axes[ax])
+      .filter(x=>typeof x==="number"&&Number.isFinite(x)&&x>=0&&x<=100);
+    return xs.length>=3?xs.reduce((a,b)=>a+b,0)/xs.length:null;};
+  const stats=Object.keys(AXIS_LABELS).map(ax=>({ax,
+      early:avgOf(rows.slice(0,half),ax),recent:avgOf(rows.slice(half),ax)}))
+    .filter(x=>x.early!==null&&x.recent!==null)
+    .sort((a,b)=>b.recent-a.recent);
+  if(!stats.length) return ["軸データが足りない。"];
+  const lines=stats.slice(0,3).map(x=>{const d=x.recent-x.early;
+    return `${AXIS_LABELS[x.ax]}: ${x.early.toFixed(0)}→**${x.recent.toFixed(0)}点**（${d>=0?"+":""}${d.toFixed(1)}）`;});
+  const top=stats[0], d=top.recent-top.early;
+  lines.push(d>=3?"一番の強みがまだ伸びてる。武器として磨き続けよう。":
+    d<=-3?"強み軸が後退してる。`/drill` で維持メニューを混ぜよう。":
+          "強みは横ばい。維持しつつ、時間は弱点軸（`/weaktrend`）へ回す時期。");
+  return lines;
+}
+async function handleStrongtrend(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("💪 強み軸の推移", strongtrendLines(mine).join("\n"), COLOR_BLUE, true);
 }
 
 // /checklist: pre-shoot checklist by genre (anywhere, ephemeral).
@@ -2636,7 +2758,7 @@ function handleHelp() {
         "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
         "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
         "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
-        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/sessions` 日別セッション・`/peak` ピーク・`/volume` 練習量・`/recovery` 休み方・`/distribution` スコア分布・`/weekday` 曜日別・`/balance` 種目バランス・`/momentum` 勢い・`/hour` 時間帯別・`/focus` 弱点集中度・`/grade` グレード・`/records` 軸別記録・`/improve` 改善率・`/tags` タグ集計・`/recent` 直近10本・`/climb` ベスト更新履歴・`/dormant` ブランク種目・`/synergy` 軸の連動・`/gap` 撮影間隔・`/outlier` 外れ値・`/comeback` ブランク明け・`/range` スコア範囲・`/plateau` 停滞判定・`/firstlast` 初回→直近・`/variety` 種目の多様性・`/percentile` 自分の位置・`/efficiency` 伸びの効率・`/heatmap` 撮影ヒートマップ・`/volatility` 振れ幅・`/bestday` ベストデー・`/axisgap` 軸ギャップ・`/depth` セッション位置・`/weekend` 平日vs週末・`/ceiling` 天井と普段・`/peakwindow` ピーク期・`/rhythm` 撮影リズム・`/weaktrend` 弱点軸の推移・`/drought` ベスト更新からの日数・`/sessionbest` 日別ベスト・`/techgap` 種目間ギャップ・`/quality` 撮影品質・`/coverage` 軸カバー率・`/metrics` 生指標・`/genremix` ジャンル配分・`/promix` 比較対象の配分・`/shooting` シュート指標・`/handmix` 利き手内訳・`/tagrate` タグ付け率・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
+        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/sessions` 日別セッション・`/peak` ピーク・`/volume` 練習量・`/recovery` 休み方・`/distribution` スコア分布・`/weekday` 曜日別・`/balance` 種目バランス・`/momentum` 勢い・`/hour` 時間帯別・`/focus` 弱点集中度・`/grade` グレード・`/records` 軸別記録・`/improve` 改善率・`/tags` タグ集計・`/recent` 直近10本・`/climb` ベスト更新履歴・`/dormant` ブランク種目・`/synergy` 軸の連動・`/gap` 撮影間隔・`/outlier` 外れ値・`/comeback` ブランク明け・`/range` スコア範囲・`/plateau` 停滞判定・`/firstlast` 初回→直近・`/variety` 種目の多様性・`/percentile` 自分の位置・`/efficiency` 伸びの効率・`/heatmap` 撮影ヒートマップ・`/volatility` 振れ幅・`/bestday` ベストデー・`/axisgap` 軸ギャップ・`/depth` セッション位置・`/weekend` 平日vs週末・`/ceiling` 天井と普段・`/peakwindow` ピーク期・`/rhythm` 撮影リズム・`/weaktrend` 弱点軸の推移・`/drought` ベスト更新からの日数・`/sessionbest` 日別ベスト・`/techgap` 種目間ギャップ・`/quality` 撮影品質・`/coverage` 軸カバー率・`/metrics` 生指標・`/genremix` ジャンル配分・`/promix` 比較対象の配分・`/shooting` シュート指標・`/handmix` 利き手内訳・`/tagrate` タグ付け率・`/prouse` 比較したプロ・`/detecttrend` 検出率の推移・`/archive` アーカイブ完全度・`/strongtrend` 強み軸の推移・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
       ].join("\n\n") }],
     components: [
       { type: 1, components: [{
@@ -3278,7 +3400,7 @@ async function adminList(env) {
 }
 async function adminStats(env) {
   const entries = (await fetchHistory(env)).entries ?? [];
-  const byTech = {};
+  const byTech = Object.create(null);
   for (const e of entries) (byTech[e.technique] ??= []).push(e.overall);
   const lines = [`総解析数: **${entries.length}件**`];
   for (const [tech, scores] of Object.entries(byTech)) {
@@ -3549,7 +3671,7 @@ export default {
         user_id: userId(interaction) });
       const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport, sessions: handleSessions, peak: handlePeak, volume: handleVolume, recovery: handleRecovery, distribution: handleDistribution, balance: handleBalance, weekday: handleWeekday, focus: handleFocus, hour: handleHour, momentum: handleMomentum, grade: handleGrade, records: handleRecords, improve: handleImprove, tags: handleTags, recent: handleRecent, synergy: handleSynergy, dormant: handleDormant, climb: handleClimb, gap: handleGap, outlier: handleOutlier, comeback: handleComeback, range: handleRange, plateau: handlePlateau, firstlast: handleFirstlast, variety: handleVariety, percentile: handlePercentile, efficiency: handleEfficiency, axisgap: handleAxisgap, bestday: handleBestday, volatility: handleVolatility, heatmap: handleHeatmap, depth: handleDepth, weekend: handleWeekend, ceiling: handleCeiling, peakwindow: handlePeakwindow, rhythm: handleRhythm, weaktrend: handleWeaktrend, drought: handleDrought, sessionbest: handleSessionbest, techgap: handleTechgap, quality: handleQuality, coverage: handleCoverage, metrics: handleMetrics, genremix: handleGenremix, promix: handlePromix, shooting: handleShooting, handmix: handleHandmix, tagrate: handleTagrate,
+               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport, sessions: handleSessions, peak: handlePeak, volume: handleVolume, recovery: handleRecovery, distribution: handleDistribution, balance: handleBalance, weekday: handleWeekday, focus: handleFocus, hour: handleHour, momentum: handleMomentum, grade: handleGrade, records: handleRecords, improve: handleImprove, tags: handleTags, recent: handleRecent, synergy: handleSynergy, dormant: handleDormant, climb: handleClimb, gap: handleGap, outlier: handleOutlier, comeback: handleComeback, range: handleRange, plateau: handlePlateau, firstlast: handleFirstlast, variety: handleVariety, percentile: handlePercentile, efficiency: handleEfficiency, axisgap: handleAxisgap, bestday: handleBestday, volatility: handleVolatility, heatmap: handleHeatmap, depth: handleDepth, weekend: handleWeekend, ceiling: handleCeiling, peakwindow: handlePeakwindow, rhythm: handleRhythm, weaktrend: handleWeaktrend, drought: handleDrought, sessionbest: handleSessionbest, techgap: handleTechgap, quality: handleQuality, coverage: handleCoverage, metrics: handleMetrics, genremix: handleGenremix, promix: handlePromix, shooting: handleShooting, handmix: handleHandmix, tagrate: handleTagrate, prouse: handleProuse, detecttrend: handleDetecttrend, archive: handleArchive, strongtrend: handleStrongtrend,
              }[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
@@ -3603,7 +3725,7 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
-  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, handleWarmup, WARMUPS, handleSeason, seasonLines, handleMilestone, milestoneLines, handleCalendar, calendarLines, handleExport, exportLines, handleSessions, sessionLines, handlePeak, peakLines, handleVolume, volumeLines, handleRecovery, recoveryLines, handleDistribution, distributionLines, handleBalance, balanceLines, handleWeekday, weekdayLines, handleFocus, focusLines, handleHour, hourLines, handleMomentum, momentumLines, handleGrade, gradeLines, handleRecords, recordLines, handleImprove, improveLines, handleTags, tagLines, handleRecent, recentLines, handleSynergy, synergyLines, handleDormant, dormantLines, handleClimb, climbLines, handleGap, gapLines, handleOutlier, outlierLines, handleComeback, comebackLines, handleRange, rangeLines, handlePlateau, plateauLines, handleFirstlast, firstlastLines, handleVariety, varietyLines, handlePercentile, percentileLines, handleEfficiency, efficiencyLines, handleAxisgap, axisgapLines, handleBestday, bestdayLines, handleVolatility, volatilityLines, handleHeatmap, heatmapLines, handleDepth, depthLines, handleWeekend, weekendLines, handleCeiling, ceilingLines, handlePeakwindow, peakwindowLines, handleRhythm, rhythmLines, handleWeaktrend, weaktrendLines, handleDrought, droughtLines, handleSessionbest, sessionbestLines, handleTechgap, techgapLines, handleQuality, qualityLines, handleCoverage, coverageLines, handleMetrics, metricsLines, handleGenremix, genremixLines, handlePromix, promixLines, handleShooting, shootingLines, handleHandmix, handmixLines, handleTagrate, tagrateLines, maxOf, minOf, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
+  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, handleWarmup, WARMUPS, handleSeason, seasonLines, handleMilestone, milestoneLines, handleCalendar, calendarLines, handleExport, exportLines, handleSessions, sessionLines, handlePeak, peakLines, handleVolume, volumeLines, handleRecovery, recoveryLines, handleDistribution, distributionLines, handleBalance, balanceLines, handleWeekday, weekdayLines, handleFocus, focusLines, handleHour, hourLines, handleMomentum, momentumLines, handleGrade, gradeLines, handleRecords, recordLines, handleImprove, improveLines, handleTags, tagLines, handleRecent, recentLines, handleSynergy, synergyLines, handleDormant, dormantLines, handleClimb, climbLines, handleGap, gapLines, handleOutlier, outlierLines, handleComeback, comebackLines, handleRange, rangeLines, handlePlateau, plateauLines, handleFirstlast, firstlastLines, handleVariety, varietyLines, handlePercentile, percentileLines, handleEfficiency, efficiencyLines, handleAxisgap, axisgapLines, handleBestday, bestdayLines, handleVolatility, volatilityLines, handleHeatmap, heatmapLines, handleDepth, depthLines, handleWeekend, weekendLines, handleCeiling, ceilingLines, handlePeakwindow, peakwindowLines, handleRhythm, rhythmLines, handleWeaktrend, weaktrendLines, handleDrought, droughtLines, handleSessionbest, sessionbestLines, handleTechgap, techgapLines, handleQuality, qualityLines, handleCoverage, coverageLines, handleMetrics, metricsLines, handleGenremix, genremixLines, handlePromix, promixLines, handleShooting, shootingLines, handleHandmix, handmixLines, handleTagrate, tagrateLines, handleProuse, prouseLines, handleDetecttrend, detecttrendLines, handleArchive, archiveLines, handleStrongtrend, strongtrendLines, maxOf, minOf, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
