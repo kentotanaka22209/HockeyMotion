@@ -102,6 +102,9 @@ COMMANDS = [
         "description": "プロお手本ライブラリを見る",
         "type": 1,
         "options": [
+            {"name": "genre", "description": "ジャンルで絞り込み（省略で全ジャンル）",
+             "type": 3, "required": False,
+             "choices": [c for c in GENRE_CHOICES if c["value"] != "auto"]},
             {"name": "drill", "description": "種目（省略で全種目）",
              "type": 3, "required": False,
              "choices": [c for c in DRILL_CHOICES if c["value"] != "auto"]},

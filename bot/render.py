@@ -174,6 +174,27 @@ METRIC_ROWS = ["avg_knee_angle", "look_up_ratio", "weight_transfer_vel",
                "dribble_hz", "puck_zone_width"]
 
 
+def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int,
+              start_size: int, min_size: int = 12):
+    """Largest font (<= start_size) whose rendered text fits max_width."""
+    size = start_size
+    while size > min_size and draw.textlength(text, font=_font(size)) > max_width:
+        size -= 2
+    return _font(size)
+
+
+def _badge(draw: ImageDraw.ImageDraw, x: int, y: int, text: str,
+           fg, max_width: int, size: int = 24) -> None:
+    """Dark pill label so text stays readable over video frames."""
+    font = _fit_font(draw, text, max_width - 24, size)
+    w = int(draw.textlength(text, font=font)) + 24
+    h = size + 16
+    draw.rounded_rectangle([x, y, x + w, y + h], radius=h // 2,
+                           fill=(10, 14, 22))
+    draw.text((x + w // 2, y + h // 2), text, font=font, fill=fg,
+              anchor="mm")
+
+
 def _fmt_metric(key: str, v: float) -> str:
     info = RULES["metric_labels"].get(key, {})
     if info.get("is_ratio"):
@@ -187,51 +208,93 @@ def score_card(result: Dict, dst: Path, best: Optional[Dict] = None) -> Path:
     img = Image.new("RGB", (W, H), (13, 18, 28))
     d = ImageDraw.Draw(img)
     cyan, orange, gray, white = (34, 211, 238), (251, 146, 60), (148, 163, 184), (241, 245, 249)
+    panel_fill, panel_edge = (17, 24, 39), (38, 50, 70)
     tech_label = RULES["techniques"][doc["meta"]["technique"]]["label"]
     genre_label = doc["meta"].get("genre_label", "")
-    d.text((48, 36), f"HockeyMotion  {genre_label} / {tech_label}" if genre_label
-           else f"HockeyMotion  {tech_label}", font=_font(40), fill=white)
+    title = (f"HockeyMotion  {genre_label} / {tech_label}" if genre_label
+             else f"HockeyMotion  {tech_label}")
+    # Shrink the title instead of letting it run into the metric panel.
+    d.text((48, 28), title, font=_fit_font(d, title, 760, 38), fill=white)
+    d.text((1152, 34), "自分 / プロ", font=_font(22), fill=gray, anchor="ra")
+
+    # Three panels: overall gauge / radar / metric table.
+    for x0, x1 in ((36, 324), (348, 828), (852, 1164)):
+        d.rounded_rectangle([x0, 96, x1, 639], radius=18,
+                            fill=panel_fill, outline=panel_edge, width=2)
+
     overall = doc["scores"]["overall"]
-    d.ellipse([48, 120, 288, 360], outline=(51, 65, 85), width=14)
-    d.arc([48, 120, 288, 360], start=-90, end=-90 + 360 * overall / 100, fill=cyan, width=14)
-    d.text((168, 218), str(overall), font=_font(84), fill=white, anchor="mm")
-    d.text((168, 282), "/ 100", font=_font(28), fill=gray, anchor="mm")
     pro_overall = pro["scores"]["overall"]
-    d.text((48, 392), f"プロ {pro_overall} 点（差 {overall - pro_overall:+d}）", font=_font(28), fill=orange)
+    d.text((180, 118), "総合スコア", font=_font(24), fill=gray, anchor="ma")
+    d.ellipse([75, 158, 285, 368], outline=(51, 65, 85), width=14)
+    d.arc([75, 158, 285, 368], start=-90, end=-90 + 360 * overall / 100,
+          fill=cyan, width=14)
+    d.text((180, 248), str(overall), font=_font(80), fill=white, anchor="mm")
+    d.text((180, 308), "/ 100", font=_font(26), fill=gray, anchor="mm")
+    pro_line = f"プロ {pro_overall} 点（差 {overall - pro_overall:+d}）"
+    d.text((180, 392), pro_line, font=_fit_font(d, pro_line, 264, 26),
+           fill=orange, anchor="ma")
+    y = 436
     if best:
-        d.text((48, 436), f"自己ベスト {best['overall']} 点（差 {overall - best['overall']:+d}）",
-               font=_font(28), fill=cyan)
-    d.text((48, 560), f"ヘッドアップ率 {doc['summary']['look_up_ratio'] * 100:.0f}%"
-                       f"（プロ {pro['summary']['look_up_ratio'] * 100:.0f}%）",
-           font=_font(28), fill=white)
-    # radar
-    cx, cy, r = 545, 325, 160
+        best_line = (f"自己ベスト {best['overall']} 点"
+                     f"（差 {overall - best['overall']:+d}）")
+        d.text((180, y), best_line, font=_fit_font(d, best_line, 264, 26),
+               fill=cyan, anchor="ma")
+        y += 44
+    d.text((180, y), f"ヘッドアップ率 {doc['summary']['look_up_ratio'] * 100:.0f}%"
+                     f"（プロ {pro['summary']['look_up_ratio'] * 100:.0f}%）",
+           font=_fit_font(d, "ヘッドアップ率 100%（プロ 100%）", 264, 24),
+           fill=white, anchor="ma")
+    weakest = min(AXES, key=lambda a: doc["scores"]["axes"][a])
+    weak_label = ["姿勢・膝", "可動・移動", "視野", "テンポ", "安定性"][AXES.index(weakest)]
+    d.text((180, 580), f"最弱: {weak_label} {doc['scores']['axes'][weakest]}点",
+           font=_font(24), fill=(251, 191, 36), anchor="ma")
+
+    # Radar: axis name + score on one line, placed radially outside the
+    # polygon so labels never sit on the lines or each other.
+    d.text((588, 118), "5軸スコア", font=_font(24), fill=gray, anchor="ma")
+    cx, cy, r = 588, 368, 128
     labels = ["姿勢・膝", "可動・移動", "視野", "テンポ", "安定性"]
     def pt(i, v):
         ang = -math.pi / 2 + i * 2 * math.pi / 5
         return (cx + math.cos(ang) * r * v, cy + math.sin(ang) * r * v)
     for level in (0.25, 0.5, 0.75, 1.0):
-        d.line([pt(i, level) for i in range(5)] + [pt(0, level)], fill=(51, 65, 85), width=2)
+        d.line([pt(i, level) for i in range(5)] + [pt(0, level)],
+               fill=(51, 65, 85), width=2)
+    for i in range(5):
+        d.line([pt(i, 0), pt(i, 1.0)], fill=(38, 50, 70), width=1)
     for axes, col in ((pro["scores"]["axes"], orange), (doc["scores"]["axes"], cyan)):
         pts = [pt(i, max(0.05, axes[a] / 100)) for i, a in enumerate(AXES)]
         d.polygon(pts, outline=col, width=4)
+        for x, yv in pts:
+            d.ellipse([x - 4, yv - 4, x + 4, yv + 4], fill=col)
     for i, lab in enumerate(labels):
-        x, y = pt(i, 1.18)
-        d.text((x, y), lab, font=_font(24), fill=gray, anchor="mm")
-        d.text((x, y + 32), str(doc["scores"]["axes"][AXES[i]]), font=_font(24), fill=cyan, anchor="mm")
-    # metric table
-    x0, y0 = 860, 120
-    d.text((x0, y0 - 44), "指標（自分 / プロ）", font=_font(26), fill=white)
+        # Name over score, stacked around a point outside the polygon:
+        # short lines keep side labels inside the panel and off vertices.
+        x, yv = pt(i, 1.30)
+        d.text((x, yv - 15), lab, font=_fit_font(d, lab, 150, 23),
+               fill=gray, anchor="mm")
+        d.text((x, yv + 15), str(doc["scores"]["axes"][AXES[i]]),
+               font=_font(23), fill=cyan, anchor="mm")
+    # Legend under the radar.
+    for lx, col, name in ((500, cyan, "自分"), (620, orange, "プロ")):
+        d.line([lx, 592, lx + 36, 592], fill=col, width=5)
+        d.text((lx + 46, 592), name, font=_font(22), fill=white, anchor="lm")
+
+    # Metric table with row dividers.
+    x0 = 880
+    d.text((x0, 118), "指標（自分 / プロ）", font=_font(24), fill=white)
     for j, key in enumerate(METRIC_ROWS):
-        y = y0 + j * 62
+        y = 158 + j * 59
+        if j:
+            d.line([x0, y - 8, 1136, y - 8], fill=(30, 41, 59), width=1)
         lab = RULES["metric_labels"].get(key, {}).get("label", key)
-        d.text((x0, y), lab, font=_font(23), fill=gray)
-        d.text((x0, y + 28), f"{_fmt_metric(key, doc['summary'][key])} / "
-                              f"{_fmt_metric(key, pro['summary'][key])}",
-               font=_font(25), fill=white)
+        d.text((x0, y), lab, font=_font(21), fill=gray)
+        d.text((x0, y + 26),
+               f"{_fmt_metric(key, doc['summary'][key])} / "
+               f"{_fmt_metric(key, pro['summary'][key])}",
+               font=_font(24), fill=white)
     img.save(dst)
     return dst
-
 
 def coaching_cues(result: Dict, best: Optional[Dict] = None) -> str:
     """Number-first rule-based cues. Uses Gemini only if GEMINI_API_KEY set."""
@@ -307,7 +370,8 @@ def keyframe_sheet(result: Dict, dst: Path) -> Path:
             if len(picks) == 3:
                 break
     picks = sorted(picks[:3])
-    cell_w, cell_h, label_h = 420, 300, 44
+    # 260px rows keep 16:9 clips from drowning in letterbox bars.
+    cell_w, cell_h, label_h = 420, 260, 54
     W, H = cell_w * len(picks), label_h + cell_h * 2
     canvas = np.full((H, W, 3), 16, dtype=np.uint8)
     mw, mh = doc["meta"]["video_width"], doc["meta"]["video_height"]
@@ -330,11 +394,20 @@ def keyframe_sheet(result: Dict, dst: Path) -> Path:
         canvas[label_h + cell_h:, col * cell_w:(col + 1) * cell_w] = cell2
     img = Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
     d = ImageDraw.Draw(img)
+    # Event-name badge per column (numbered, with clip time), plus
+    # MINE/PRO badges that stay readable over bright ice.
     for col, (fi, lab) in enumerate(picks):
         t = doc["frames"][min(fi, len(doc["frames"]) - 1)]["t"]
-        d.text((col * cell_w + 14, 8), f"{lab}  t={t:.1f}s",
-               font=_font(26), fill=(241, 245, 249))
-    d.text((14, label_h + 8), "MINE", font=_font(26), fill=(34, 211, 238))
-    d.text((14, label_h + cell_h + 8), "PRO", font=_font(26), fill=(251, 146, 60))
+        _badge(d, col * cell_w + 10, 8,
+               f"{col + 1}. {lab or 'キーフレーム'}  t={t:.1f}s",
+               (241, 245, 249), cell_w - 20, size=25)
+    _badge(d, 10, label_h + 8, "MINE 自分", (34, 211, 238), 200, size=23)
+    _badge(d, 10, label_h + cell_h + 8, "PRO お手本", (251, 146, 60),
+           220, size=23)
+    # Column / row separators.
+    for col in range(1, len(picks)):
+        d.line([col * cell_w, 0, col * cell_w, H], fill=(51, 65, 85), width=2)
+    d.line([0, label_h + cell_h, W, label_h + cell_h],
+           fill=(51, 65, 85), width=2)
     img.save(dst)
     return dst

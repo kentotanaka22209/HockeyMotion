@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_FILES = {
     "history.json": Path("bot/data/history.json"),
     "quiz_scores.json": Path("bot/data/quiz_scores.json"),
+    "failed_jobs.json": Path("bot/data/failed_jobs.json"),
     "manifest.json": Path("shared/pro_library/manifest.json"),
 }
 

@@ -140,7 +140,7 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
 
 ## 追加機能（2026-12-25）
 - `/pb [drill]`: 自己ベストTOP5（Workerが `bot/data/history.json` を即答）
-- `/pro [drill]`: プロお手本ライブラリ（Worker即答）
+- `/pro [genre] [drill]`: プロお手本ライブラリ（Worker即答、ジャンル/種目で絞り込み）
 - 自己ベスト更新時は #growth-log へ緑Embed通知。履歴は解析ごとに
   `bot/data/history.json` へ追記され、Actionsがコミットバックする
   （analyze.yml は `contents: write`）。
@@ -197,6 +197,7 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
 以下を上書き・削除しないこと**（アップロード対象から常に除外）:
 
 - `bot/data/history.json` — 解析履歴（Actionsがコミットバック）
+- `bot/data/failed_jobs.json` — 失敗ジョブの再試行用source記録（直近50件）
 - `shared/pro_library/manifest.json` — プロ動画（管理者パネル/Actionsが更新。
   Web/iOSと共有するため場所は変えない）
 - `bot/backups/` — 週次スナップショット（`weekly.yml` が history/manifest を
@@ -269,3 +270,22 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
 - プロ動画追加は外部URL記録のみ。実ファイル取り込み＋骨格JSON生成は将来課題。
 - 旧 bot/history.json は bot/data/history.json への移行確認後に削除可。
 - Worker の DISCORD_TOKEN 未設定時はボタン系が設定案内を返す（設定済み前提）。
+
+## 改善バッチ8（2026-12-25）
+
+- **スコアカードPNG改善**: 3パネル化（総合ゲージ/5軸レーダー/指標表）、
+  タイトルは幅に合わせて自動縮小、軸ラベルは名前＋点数の2段積みで
+  頂点・他ラベルと重ならない配置、凡例と最弱軸表示を追加。
+- **キーフレーム画像**: 列ごとに番号＋イベント名＋時刻のバッジ、
+  MINE/PROバッジ（氷上でも読める暗色ピル）、列・行の区切り線、
+  レターボックスの黒帯を削減。
+- **`/pro` ジャンル絞り込み**: `genre` オプション追加
+  （スケート/ハンドリング/スケート+ハンドリング/シュート/パス）。
+  組み込み動画は種目の候補集合で、カスタム動画は明示genreで判定。
+  `drill` との併用はAND。**コマンド再登録が必要**。
+- **🔁 再試行ボタン**: 解析失敗・検出率ゲート・Actionsインフラ失敗の
+  エラーEmbedに付く。失敗時のsource（動画URL・ジャンル・focus・利き手等）を
+  `bot/data/failed_jobs.json`（直近50件）に記録してコミットバックし、
+  Workerが所有者/管理者検証＋日次クォータの上で同じ入力を再dispatchする。
+  記録の反映前（ジョブ終了直後）に押すと「少し待ってから」と案内する。
+  Discord CDN URL期限切れ後は再アップロードが必要。

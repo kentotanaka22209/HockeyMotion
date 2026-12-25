@@ -15,7 +15,7 @@ git config user.name "hockeymotion-bot"
 git config user.email "bot@users.noreply.github.com"
 
 for path in "$@"; do
-  if [ "$path" = "bot/data/history.json" ] || [ "$path" = "bot/data/quiz_scores.json" ]; then
+  if [ "$path" = "bot/data/history.json" ] || [ "$path" = "bot/data/quiz_scores.json" ] || [ "$path" = "bot/data/failed_jobs.json" ]; then
     git fetch origin main --quiet || true
     if git cat-file -e "origin/main:$path" 2>/dev/null; then
       git show "origin/main:$path" > /tmp/data_remote.json
@@ -24,7 +24,15 @@ for path in "$@"; do
   fi
 done
 
-git add "$@"
+existing=()
+for path in "$@"; do
+  [ -e "$path" ] && existing+=("$path")
+done
+if [ "${#existing[@]}" -eq 0 ]; then
+  echo "no data files exist yet; nothing to commit"
+  exit 0
+fi
+git add "${existing[@]}"
 if git diff --cached --quiet; then
   echo "no data changes to commit"
   exit 0

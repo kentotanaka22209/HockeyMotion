@@ -161,7 +161,34 @@ def result_embed(overall: int, is_pb: bool, prev_best, cues: str,
     }
 
 
-def low_detection_result(exc, filename: str) -> Dict:
+def source_from_args(args) -> Dict:
+    """Original clip inputs, for the 🔁 retry button (failed_jobs)."""
+    return {"video_url": args.video_url or "",
+            "filename": safe_name(args.filename or "video.mp4"),
+            "youtube_url": args.youtube_url or "",
+            "drill": args.drill or "", "start": args.start or "",
+            "end": args.end or "", "focus": args.focus or "",
+            "hand": getattr(args, "hand", "") or "",
+            "mirror": bool(getattr(args, "mirror", False))}
+
+
+def retry_components(entry_id: str, user_id: str = "") -> List[Dict]:
+    ref = entry_id + (f":{user_id}" if user_id else "")
+    return [{"type": 1, "components": [
+        {"type": 2, "style": 1, "label": "🔁 再試行",
+         "custom_id": f"result:retry:{ref}"}]}]
+
+
+def failed_jobs_path(args, out: Path) -> Path:
+    import failed_jobs
+    env_path = os.environ.get("FAILED_JOBS_PATH")
+    if env_path:
+        return Path(env_path)
+    return out / "failed_jobs.json" if args.dry_run else failed_jobs.DEFAULT_PATH
+
+
+def low_detection_result(exc, filename: str, source: Optional[Dict] = None,
+                         user_id: str = "") -> Dict:
     """Gate result: no score, shooting tips instead (not saved to history)."""
     embed = {
         "title": "📷 骨格を十分に検出できませんでした",
@@ -175,10 +202,17 @@ def low_detection_result(exc, filename: str) -> Dict:
             "- 選手が画面の1/3〜1/2くらいの大きさになる位置\n"
             "- 明るい場所で、逆光を避ける\n"
             "- 対象の選手が他の人と重ならない時間帯を切り取る\n"
-            "- `/analyze` の focus（左/中央/右）で対象を指定する"),
+            "- `/analyze` の focus（左/中央/右）で対象を指定する"
+            + ("\n\n同じ動画でもう一度試す場合は下の再試行ボタン"
+               "（focusを変える場合は `/analyze` で再指定）" if source else "")),
         "color": COLOR_AMBER,
     }
-    return {"text": "", "embeds": [embed], "components": None, "files": [],
+    import failed_jobs
+    failed = (failed_jobs.make_entry("analyze", source, user_id or None)
+              if failed_jobs.has_source(source) else None)
+    return {"text": "", "embeds": [embed],
+            "components": retry_components(failed["id"], user_id) if failed else None,
+            "files": [], "_failed": failed,
             "thread_name": f"解析 {filename}",
             "summary": {"gated": True, "detected": exc.detected,
                         "frames": exc.total,
@@ -231,7 +265,9 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
             mirror=mirror, hand=getattr(args, "hand", "") or None)
     except pipeline.LowDetectionError as exc:
         return low_detection_result(
-            exc, safe_name(args.filename or src.name))
+            exc, safe_name(args.filename or src.name),
+            source=source_from_args(args),
+            user_id=getattr(args, "user_id", "") or "")
     # History: bot/data/history.json, committed back by the workflow.
     import drills
     import history as hist
@@ -379,11 +415,28 @@ def main(argv=None) -> int:
         import security as _sec
         print(f"job failed: {_sec.redact(exc)}", file=sys.stderr)
         if not args.dry_run:
+            components = None
+            try:
+                import failed_jobs
+                source = source_from_args(args)
+                if failed_jobs.has_source(source):
+                    failed = failed_jobs.record(
+                        args.command, source,
+                        getattr(args, "user_id", "") or None,
+                        failed_jobs_path(args, out))
+                    components = retry_components(
+                        failed["id"], getattr(args, "user_id", "") or "")
+            except Exception as rec_exc:
+                print(f"failed-job record failed: {_sec.redact(rec_exc)}",
+                      file=sys.stderr)
             if args.channel_id:
                 try:
                     post_message(args.channel_id, "", embeds=[{
                         "title": "❌ 解析に失敗しました",
-                        "description": _sec.redact(exc)[:1000], "color": COLOR_RED}])
+                        "description": _sec.redact(exc)[:1000]
+                        + ("\n\n下のボタンで同じ動画を再試行できます。"
+                           if components else ""),
+                        "color": COLOR_RED}], components=components)
                 except Exception as post_exc:
                     print(f"error post failed: {_sec.redact(post_exc)}", file=sys.stderr)
             edit_original(args.application_id, args.interaction_token,
@@ -393,6 +446,10 @@ def main(argv=None) -> int:
     summary = {"command": args.command, "out_dir": str(out),
                "files": [str(f) for f in result["files"]],
                **result["summary"]}
+    if result.get("_failed") is not None:
+        import failed_jobs
+        fpath = failed_jobs_path(args, out)
+        failed_jobs.save(failed_jobs.load(fpath) + [result["_failed"]], fpath)
     if args.dry_run:
         if result.get("_entry") is not None:
             import history as hist
