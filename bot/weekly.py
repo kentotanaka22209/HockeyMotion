@@ -33,7 +33,8 @@ def chart(entries: List[Dict], dst: Path) -> Path:
     import matplotlib.dates as mdates
     import matplotlib.pyplot as plt
     from matplotlib import font_manager
-    for p in ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    for p in ((os.environ.get("HM_FONT_PATH") or ""),
+              "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
               "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"):
         if Path(p).exists():
             font_manager.fontManager.addfont(p)

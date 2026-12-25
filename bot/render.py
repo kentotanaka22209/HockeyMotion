@@ -162,7 +162,7 @@ def compare_video(result: Dict, dst: Path) -> Optional[Path]:
     return _encode(out, dst, fps)
 
 
-_FONT_CANDIDATES = [
+_FONT_CANDIDATES = ([os.environ["HM_FONT_PATH"]] if os.environ.get("HM_FONT_PATH") else []) + [
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
     "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
