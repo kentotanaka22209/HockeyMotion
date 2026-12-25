@@ -107,6 +107,10 @@ _FIGMA_RE = re.compile(r"\bfigd_[A-Za-z0-9_-]{20,}\b")
 _REPLICATE_RE = re.compile(r"\br8_[A-Za-z0-9]{20,}\b")
 _PERPLEXITY_RE = re.compile(r"\bpplx-[A-Za-z0-9]{20,}\b")
 _GROQ_RE = re.compile(r"\bgsk_[A-Za-z0-9]{20,}\b")
+_FIREWORKS_RE = re.compile(r"\bfw_[A-Za-z0-9]{20,}\b")
+_PINECONE_RE = re.compile(r"\bpcsk_[A-Za-z0-9_-]{20,}\b")
+_LANGSMITH_RE = re.compile(r"\blsv2_[A-Za-z0-9_-]{20,}\b")
+_MODAL_RE = re.compile(r"\b(?:ak|as)-[A-Za-z0-9]{20,}\b")
 
 
 def redact(text) -> str:
@@ -152,6 +156,10 @@ def redact(text) -> str:
     s = _REPLICATE_RE.sub("[token]", s)
     s = _PERPLEXITY_RE.sub("[token]", s)
     s = _GROQ_RE.sub("[token]", s)
+    s = _FIREWORKS_RE.sub("[token]", s)
+    s = _PINECONE_RE.sub("[token]", s)
+    s = _LANGSMITH_RE.sub("[token]", s)
+    s = _MODAL_RE.sub("[token]", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)
     s = _AUTH_RE.sub("authorization: [token]", s)

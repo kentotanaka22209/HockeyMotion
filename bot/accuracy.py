@@ -381,6 +381,28 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                     b_ = a_ + (b_ - a_) * (target / lens[i])
                     filled[i][hip] = [float(b_[0]), float(b_[1]),
                                       filled[i][hip][2]]
+    # Head-segment stretch clamp: nose-ear / eye-ear projected
+    # lengths shrink legitimately in profile view, so only stretch
+    # is policed (>80% over median = snap to helmet edge / another
+    # head, which corrupts head-up / vision metrics). Pull the ear
+    # (or eye) toward the nose to the boundary.
+    for parent, child in (("nose", "l_ear"), ("nose", "r_ear"),
+                          ("l_eye", "l_ear"), ("r_eye", "r_ear")):
+        if parent not in pose_keys or child not in pose_keys or n < 5:
+            continue
+        lens = []
+        for i in range(n):
+            a = np.array(filled[i][parent][:2]); b = np.array(filled[i][child][:2])
+            lens.append(float(np.linalg.norm(b - a)))
+        med = float(np.median(lens))
+        if med <= 1.0:
+            continue
+        for i in range(n):
+            if lens[i] > 1.8 * med:
+                a = np.array(filled[i][parent][:2]); b = np.array(filled[i][child][:2])
+                b = a + (b - a) * (1.8 * med / lens[i])
+                filled[i][child] = [float(b[0]), float(b[1]),
+                                    filled[i][child][2]]
     # Velocity clamp: a landmark cannot teleport faster than a
     # body-scaled step per frame. Sustained fast motion (wrist in a
     # shot) gets a generous cap; torso keys are slow by anatomy.
