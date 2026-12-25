@@ -1582,3 +1582,25 @@ class TorsoWidthTest(unittest.TestCase):
         out=accuracy.refine_poses(raw,keys,30)
         w=abs(out[15]["r_shoulder"][0]-out[15]["l_shoulder"][0])
         self.assertLess(w,160)  # 260 -> clamped toward 1.45*100=145
+
+class NeckConsistencyTest(unittest.TestCase):
+    def test_nose_snap_pulled_to_boundary(self):
+        import accuracy
+        keys=["nose","l_shoulder","r_shoulder"]
+        raw=[]
+        for i in range(15):
+            nose=[200.0,100.0,0.99]
+            if i==7: nose=[200.0,-80.0,0.99]  # head snap far above
+            raw.append({"nose":nose,"l_shoulder":[180.0,160.0,0.99],
+                        "r_shoulder":[220.0,160.0,0.99]})
+        out=accuracy.refine_poses(raw,keys,30.0)
+        # median neck length 60px, boundary 90px above midpoint y=160
+        self.assertGreater(out[7]["nose"][1],40.0)
+
+class RedactMore2Test(unittest.TestCase):
+    def test_redact_hf_stripe_twilio_sendgrid(self):
+        import security
+        out=security.redact("hf_"+"a"*24+" sk_live_"+"b"*24+" SK"+"0"*32+
+                            " SG."+"c"*20+"."+"d"*20)
+        for frag in ("hf_","sk_live","SK000","SG."):
+            self.assertNotIn(frag,out)

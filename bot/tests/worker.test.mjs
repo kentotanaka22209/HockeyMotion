@@ -1174,3 +1174,23 @@ test("synergyLines finds correlated axis", () => {
   assert.match(text,/r=1\.00/);
   assert.match(__test.synergyLines([]).join("\n"),/少ない/);
 });
+
+test("gapLines median interval", () => {
+  const rows=[0,1,3,6].map(d=>({ts:new Date(Date.UTC(2026,11,1+d,3)).toISOString(),technique:"crossover",overall:70}));
+  const text=__test.gapLines(rows).join("\n");
+  assert.match(text,/中央値 \*\*2\.0日\*\*/); assert.match(text,/最長 3\.0日/);
+  assert.match(__test.gapLines([]).join("\n"),/2本以上/);
+});
+
+test("outlierLines flags extremes", () => {
+  const rows=[60,62,61,63,62,95].map((o,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,technique:"crossover",overall:o}));
+  const text=__test.outlierLines(rows).join("\n");
+  assert.match(text,/🚀.*95点/);
+  assert.match(__test.outlierLines([]).join("\n"),/6本以上/);
+});
+
+test("validEntries drops bad technique and caps scan", () => {
+  const rows=[{overall:70,technique:"crossover"},{overall:70,technique:123},
+              {overall:70},{overall:101,technique:"crossover"}];
+  assert.equal(__test.validEntries(rows).length,2);
+});
