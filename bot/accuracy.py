@@ -386,8 +386,13 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
     # is policed (>80% over median = snap to helmet edge / another
     # head, which corrupts head-up / vision metrics). Pull the ear
     # (or eye) toward the nose to the boundary.
+    # Eye segments included: eye-eye width and nose-eye lengths
+    # also shrink in profile, so stretch-only policing applies;
+    # a stretched eye pair is a snap to visor/helmet markings.
     for parent, child in (("nose", "l_ear"), ("nose", "r_ear"),
-                          ("l_eye", "l_ear"), ("r_eye", "r_ear")):
+                          ("l_eye", "l_ear"), ("r_eye", "r_ear"),
+                          ("l_eye", "r_eye"), ("nose", "l_eye"),
+                          ("nose", "r_eye")):
         if parent not in pose_keys or child not in pose_keys or n < 5:
             continue
         lens = []

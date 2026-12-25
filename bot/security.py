@@ -111,6 +111,10 @@ _FIREWORKS_RE = re.compile(r"\bfw_[A-Za-z0-9]{20,}\b")
 _PINECONE_RE = re.compile(r"\bpcsk_[A-Za-z0-9_-]{20,}\b")
 _LANGSMITH_RE = re.compile(r"\blsv2_[A-Za-z0-9_-]{20,}\b")
 _MODAL_RE = re.compile(r"\b(?:ak|as)-[A-Za-z0-9]{20,}\b")
+_CEREBRAS_RE = re.compile(r"\bcsk-[A-Za-z0-9]{20,}\b")
+_SENTRY_RE = re.compile(r"\bsntrys_[A-Za-z0-9_=-]{20,}\b")
+_POSTHOG_RE = re.compile(r"\bph[xc]_[A-Za-z0-9]{20,}\b")
+_AXIOM_RE = re.compile(r"\bxaat-[A-Za-z0-9-]{20,}\b")
 
 
 def redact(text) -> str:
@@ -160,6 +164,10 @@ def redact(text) -> str:
     s = _PINECONE_RE.sub("[token]", s)
     s = _LANGSMITH_RE.sub("[token]", s)
     s = _MODAL_RE.sub("[token]", s)
+    s = _CEREBRAS_RE.sub("[token]", s)
+    s = _SENTRY_RE.sub("[token]", s)
+    s = _POSTHOG_RE.sub("[token]", s)
+    s = _AXIOM_RE.sub("[token]", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)
     s = _AUTH_RE.sub("authorization: [token]", s)
