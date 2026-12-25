@@ -115,6 +115,10 @@ _CEREBRAS_RE = re.compile(r"\bcsk-[A-Za-z0-9]{20,}\b")
 _SENTRY_RE = re.compile(r"\bsntrys_[A-Za-z0-9_=-]{20,}\b")
 _POSTHOG_RE = re.compile(r"\bph[xc]_[A-Za-z0-9]{20,}\b")
 _AXIOM_RE = re.compile(r"\bxaat-[A-Za-z0-9-]{20,}\b")
+_OPENROUTER_RE = re.compile(r"\bsk-or-(?:v1-)?[A-Za-z0-9_-]{20,}\b")
+_VOYAGE_RE = re.compile(r"\bpa-[A-Za-z0-9_-]{20,}\b")
+_JINA_RE = re.compile(r"\bjina_[A-Za-z0-9_-]{20,}\b")
+_TAVILY_RE = re.compile(r"\btvly-[A-Za-z0-9_-]{20,}\b")
 
 
 def redact(text) -> str:
@@ -168,6 +172,10 @@ def redact(text) -> str:
     s = _SENTRY_RE.sub("[token]", s)
     s = _POSTHOG_RE.sub("[token]", s)
     s = _AXIOM_RE.sub("[token]", s)
+    s = _OPENROUTER_RE.sub("[token]", s)
+    s = _VOYAGE_RE.sub("[token]", s)
+    s = _JINA_RE.sub("[token]", s)
+    s = _TAVILY_RE.sub("[token]", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)
     s = _AUTH_RE.sub("authorization: [token]", s)

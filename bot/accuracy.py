@@ -408,6 +408,31 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                 b = a + (b - a) * (1.8 * med / lens[i])
                 filled[i][child] = [float(b[0]), float(b[1]),
                                     filled[i][child][2]]
+    # Whole-limb stretch clamp: shoulder-wrist / hip-ankle total
+    # length cannot exceed the straight limb, but projected length
+    # shrinks legitimately when the joint bends, so only stretch is
+    # policed. Reference is the 85th percentile (near-straight
+    # frames), not the median (bent frames would false-trigger).
+    # Catches elbow+wrist (or knee+ankle) snapping together to a
+    # stick / another player, which per-bone checks only half-fix.
+    for parent, child in (("l_shoulder", "l_wrist"), ("r_shoulder", "r_wrist"),
+                          ("l_hip", "l_ankle"), ("r_hip", "r_ankle")):
+        if parent not in pose_keys or child not in pose_keys or n < 5:
+            continue
+        lens = []
+        for i in range(n):
+            a = np.array(filled[i][parent][:2]); b = np.array(filled[i][child][:2])
+            lens.append(float(np.linalg.norm(b - a)))
+        ref = float(np.percentile(lens, 85))
+        if ref <= 1.0:
+            continue
+        cap = 1.3 * ref
+        for i in range(n):
+            if lens[i] > cap:
+                a = np.array(filled[i][parent][:2]); b = np.array(filled[i][child][:2])
+                b = a + (b - a) * (cap / lens[i])
+                filled[i][child] = [float(b[0]), float(b[1]),
+                                    filled[i][child][2]]
     # Velocity clamp: a landmark cannot teleport faster than a
     # body-scaled step per frame. Sustained fast motion (wrist in a
     # shot) gets a generous cap; torso keys are slow by anatomy.
