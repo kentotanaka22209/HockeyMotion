@@ -769,3 +769,26 @@ test("verify button double-tap is rate limited", async () => {
     interaction("panel:verify", "spam1"), ctx());
   assert.match((await body(resp)).data.content, /連打防止/);
 });
+
+test("find searches own tags only", async () => {
+  mockFetch(() => ({ json: { entries: [
+    { user_id: "owner1", technique: "crossover", overall: 80,
+      ts: "2026-12-20T00:00:00Z", tags: ["試合前"], axes: { vision: 50 } },
+    { user_id: "other", technique: "crossover", overall: 99,
+      ts: "2026-12-21T00:00:00Z", tags: ["試合前"], axes: {} },
+  ] } }));
+  const inter = { type: 2, channel_id: "c", member: { user: { id: "owner1" } },
+    data: { name: "find", options: [{ name: "query", value: "#試合前" }] } };
+  const text = JSON.stringify(await (await __test.handleFind(ENV, inter)).json());
+  assert.match(text, /80点/); assert.ok(!text.includes("99点"));
+});
+
+test("voice guide explains recording steps", async () => {
+  const text = JSON.stringify(await (await __test.handleVoice()).json());
+  assert.match(text, /音声メッセージ/); assert.match(text, /文字起こしは未対応/);
+});
+
+test("embedReply truncates overlong description", async () => {
+  const data = await body(__test.embedReply("t", "x".repeat(5000), 0, true));
+  assert.ok(data.data.embeds[0].description.length <= 4000);
+});

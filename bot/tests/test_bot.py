@@ -1149,3 +1149,40 @@ class SafeNameTest(unittest.TestCase):
         self.assertEqual(run_job.safe_name("../../etc/passwd"), "passwd.mp4")
         self.assertLessEqual(len(run_job.safe_name("a" * 300 + ".mp4")), 71)
         self.assertEqual(run_job.safe_name(".hidden"), "hidden.mp4")
+
+
+class TestTags(unittest.TestCase):
+    def test_parse_tags_caps_and_sanitizes(self):
+        import history as hist
+        self.assertEqual(hist.parse_tags("#試合前, 膝 <@123>"), ["試合前", "膝", "123"])
+        self.assertEqual(len(hist.parse_tags(" ".join(f"t{i}" for i in range(20)))), 8)
+
+
+class TestWeeklyInsights(unittest.TestCase):
+    def test_week_over_week_and_weak_axis(self):
+        import weekly
+        from datetime import datetime, timezone, timedelta
+        now = datetime(2026, 12, 27, tzinfo=timezone.utc)
+        def e(days, score, tags=None):
+            return {"ts": (now - timedelta(days=days)).isoformat(),
+                    "technique": "crossover", "overall": score,
+                    "axes": {"stance": 80, "vision": 40}, "tags": tags or []}
+        lines = weekly.weekly_insights([e(1, 80, ["試合前"]), e(10, 60)], now)
+        text = "\n".join(lines)
+        self.assertIn("+20点", text); self.assertIn("視野", text)
+        self.assertIn("#試合前×1", text)
+
+
+class TestHistoryValidation(unittest.TestCase):
+    def test_malformed_rows_dropped(self):
+        import history as hist, json, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "h.json"
+            p.write_text(json.dumps({"entries": [
+                {"ts": "2026-12-01T00:00:00+00:00", "technique": "crossover", "overall": "80"},
+                {"technique": "crossover", "overall": 90},
+                "junk", {"ts": "x", "technique": "crossover", "overall": "bad"},
+            ]}))
+            rows = hist.load(p)
+            self.assertEqual(len(rows), 1); self.assertEqual(rows[0]["overall"], 80)
