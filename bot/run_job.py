@@ -149,7 +149,7 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
         args.drill or None,
         _float_or_none(args.start) or 0.0, _float_or_none(args.end),
         args.focus or "center", safe_name(args.filename or src.name))
-    # History: bot/history.json, committed back by the workflow.
+    # History: bot/data/history.json, committed back by the workflow.
     import drills
     import history as hist
     hist_path = Path(os.environ.get("HISTORY_PATH") or

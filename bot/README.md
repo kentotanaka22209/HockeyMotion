@@ -130,10 +130,10 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
 - 解析は直列処理。5〜10秒クリップで数十秒程度が目安
 
 ## 追加機能（2026-12-25）
-- `/pb [drill]`: 自己ベストTOP5（Workerが `bot/history.json` を即答）
+- `/pb [drill]`: 自己ベストTOP5（Workerが `bot/data/history.json` を即答）
 - `/pro [drill]`: プロお手本ライブラリ（Worker即答）
 - 自己ベスト更新時は #growth-log へ緑Embed通知。履歴は解析ごとに
-  `bot/history.json` へ追記され、Actionsがコミットバックする
+  `bot/data/history.json` へ追記され、Actionsがコミットバックする
   （analyze.yml は `contents: write`）。
 - 週間サマリー: `weekly.yml`（日曜12:00 UTC）が成長グラフPNG＋
   サマリーを #growth-log へ投稿。
@@ -158,9 +158,14 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
   ジャンルで分類候補を絞り、軸の重み付けを切り替えて精度を上げる
   （`bot/pipeline.py` の `GENRES`）。スコアカード・Embedにジャンル表示。
 - **管理者パネル**: `/admin`（`ADMIN_USER_ID` のみ、ephemeral）から
-  プロ動画一覧 / 追加（modal: タイトル・動画URL・ジャンル・説明）/
-  削除（modal: id）/ 統計。追加・削除は `shared/pro_library/manifest.json` を
-  GitHub Contents APIで更新し、`/pro`（manifestをGitHub rawから読む）に即反映。
+  プロ動画一覧（id明記）/ 追加（modal: タイトル・動画URL・ジャンル・説明）/
+  編集（modal: id必須、他は空欄=現状維持）/ 削除（modal: id）/ 統計。
+  追加・編集・削除はWorkerが `.github/workflows/admin.yml` をdispatchし、
+  Actions（`bot/admin_job.py`、GITHUB_TOKENの `contents: write`）が
+  `shared/pro_library/manifest.json` を更新してコミットバックする。
+  （旧方式はWorkerのGH_TOKENでContents APIを叩いていたが、PATに
+  Contents権限が無く403で失敗していた。）完了/失敗はephemeralに表示され、
+  `/pro`（manifestをGitHub rawから読む）に反映される。
   追加した動画は外部URL記録のみで、実ファイル取り込み・骨格JSON生成は
   Actions側の将来課題（取り込むまではプロ比較の対象にはならない）。
 
@@ -172,7 +177,26 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
 | Worker var | `PRIVATE_CATEGORY_ID` | プライベートチャンネルを作るカテゴリID |
 | Worker var | `SHARE_CHANNEL_ID` | 「全体に共有」の投稿先チャンネルID |
 | Worker var | `ADMIN_USER_ID` | 管理者のDiscordユーザーID |
-| GitHub PAT | `GH_TOKEN` | manifest更新のため Contents: Read and write も必要（従来のActions権限に加えて） |
+| GitHub PAT | `GH_TOKEN` | Actions: Read and write のみでよい（manifest更新はActions側GITHUB_TOKEN） |
 
 Botには「チャンネルの管理」「メッセージの送信」等の権限が必要。
 パネル投稿: `DISCORD_TOKEN=... python bot/post_panels.py <channel_id>...`
+
+## データ永続化（アップデートで消さないために）
+
+データファイルはコードと分離してある。**コード更新のWebアップロードでは
+以下を上書き・削除しないこと**（アップロード対象から常に除外）:
+
+- `bot/data/history.json` — 解析履歴（Actionsがコミットバック）
+- `shared/pro_library/manifest.json` — プロ動画（管理者パネル/Actionsが更新。
+  Web/iOSと共有するため場所は変えない）
+- `bot/backups/` — 週次スナップショット（`weekly.yml` が history/manifest を
+  `bot/backups/<日付>/` へ保存、直近8世代保持）
+
+仕組み:
+- データを書き込むワークフロー（analyze / admin / weekly）は同じ
+  concurrency group `discord-data-write` で直列化され、コミットバックは
+  `bot/commit_back.sh`（push競合時はrebase再試行、historyはentry idで
+  unionマージ）を通るので、競合で履歴が消えることはない。
+- 復元は `bot/backups/<日付>/` のファイルを元の場所へコピーしてコミット。
+- 新しいデータファイルを作る場合は `bot/data/` 配下に置き、この除外リストに足す。

@@ -1,4 +1,4 @@
-"""JSON history (bot/history.json), committed back by GitHub Actions.
+"""JSON history (bot/data/history.json), committed back by GitHub Actions.
 
 Entries: {ts, technique, overall, axes, summary, message_url}
 The Worker reads this file via GitHub raw for /pb; weekly.py graphs it.
@@ -11,10 +11,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-DEFAULT_PATH = Path(__file__).resolve().parent / "history.json"
+DEFAULT_PATH = Path(__file__).resolve().parent / "data" / "history.json"
+
+
+LEGACY_PATH = Path(__file__).resolve().parent / "history.json"
 
 
 def load(path: Path = DEFAULT_PATH) -> List[Dict]:
+    # Migration fallback: pre-2026-12-25 history lived at bot/history.json.
+    if Path(path) == DEFAULT_PATH and not Path(path).exists() \
+            and LEGACY_PATH.exists():
+        path = LEGACY_PATH
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         return data.get("entries", []) if isinstance(data, dict) else list(data)
