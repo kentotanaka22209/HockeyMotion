@@ -359,6 +359,28 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                             b = np.array(filled[i][k][:2]) + delta
                             filled[i][k] = [float(b[0]), float(b[1]),
                                             filled[i][k][2]]
+    # Same-side torso consistency: shoulder-to-same-side-hip length
+    # is near-rigid; a frame deviating >40% is one hip snapping
+    # vertically, which width checks miss and the diagonal check
+    # only catches diluted. Pull the hip toward the shoulder.
+    for sh, hip in (("l_shoulder", "l_hip"), ("r_shoulder", "r_hip")):
+        if sh not in pose_keys or hip not in pose_keys or n < 5:
+            continue
+        lens = []
+        for i in range(n):
+            a_ = np.array(filled[i][sh][:2]); b_ = np.array(filled[i][hip][:2])
+            lens.append(float(np.linalg.norm(b_ - a_)))
+        med = float(np.median(lens))
+        if med <= 1.0:
+            continue
+        for i in range(n):
+            if lens[i] > 1.4 * med or lens[i] < 0.6 * med:
+                a_ = np.array(filled[i][sh][:2]); b_ = np.array(filled[i][hip][:2])
+                target = min(max(lens[i], 0.6 * med), 1.4 * med)
+                if lens[i] > 1e-6:
+                    b_ = a_ + (b_ - a_) * (target / lens[i])
+                    filled[i][hip] = [float(b_[0]), float(b_[1]),
+                                      filled[i][hip][2]]
     # Velocity clamp: a landmark cannot teleport faster than a
     # body-scaled step per frame. Sustained fast motion (wrist in a
     # shot) gets a generous cap; torso keys are slow by anatomy.

@@ -98,6 +98,11 @@ _GOOGLE_OAUTH_RE = re.compile(r"\b(?:GOCSPX-[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9_
 _SUPABASE_RE = re.compile(r"\bsbp_[A-Za-z0-9]{20,}\b")
 _DIGITALOCEAN_RE = re.compile(r"\bdop_v1_[A-Za-z0-9]{20,}\b")
 _FACEBOOK_RE = re.compile(r"\bEAACEdEose0cBA[A-Za-z0-9]{20,}\b")
+_RESEND_RE = re.compile(r"\bre_[A-Za-z0-9_]{20,}\b")
+_MAILGUN_RE = re.compile(r"\bkey-[0-9a-z]{32}\b")
+_PLANETSCALE_RE = re.compile(r"\bpscale_(?:tkn|pw|oauth)_[A-Za-z0-9_-]{20,}\b")
+_DOPPLER_RE = re.compile(r"\bdp\.(?:st|pt|sa|scim)\.[A-Za-z0-9_-]{20,}\b")
+_VAULT_RE = re.compile(r"\bhv[sb]\.[A-Za-z0-9_-]{20,}\b")
 
 
 def redact(text) -> str:
@@ -134,6 +139,11 @@ def redact(text) -> str:
     s = _SUPABASE_RE.sub("[token]", s)
     s = _DIGITALOCEAN_RE.sub("[token]", s)
     s = _FACEBOOK_RE.sub("[token]", s)
+    s = _RESEND_RE.sub("[token]", s)
+    s = _MAILGUN_RE.sub("[token]", s)
+    s = _PLANETSCALE_RE.sub("[token]", s)
+    s = _DOPPLER_RE.sub("[token]", s)
+    s = _VAULT_RE.sub("[token]", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)
     s = _AUTH_RE.sub("authorization: [token]", s)
