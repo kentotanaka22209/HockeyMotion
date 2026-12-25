@@ -68,7 +68,7 @@ on:
         default: ""
 
 permissions:
-  contents: read
+  contents: write  # history.json commit-back
 
 # One analysis at a time; queue instead of cancelling.
 concurrency:
@@ -110,15 +110,6 @@ jobs:
           curl -fsSL -o /tmp/pose_landmarker_full.task \
             https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task
 
-      # History DB carried between runs via cache (best-effort;
-      # a cache miss just means no self-best comparison that run).
-      - name: Restore history DB
-        uses: actions/cache/restore@v4
-        with:
-          path: bot/data
-          key: bot-history-${{ github.run_id }}
-          restore-keys: |
-            bot-history-
 
       - name: Run job
         env:
@@ -140,9 +131,16 @@ jobs:
           JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
         run: python bot/run_job.py
 
-      - name: Save history DB
+
+      - name: Commit history.json
         if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: bot/data
-          key: bot-history-${{ github.run_id }}
+        run: |
+          git config user.name "hockeymotion-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add bot/history.json
+          if git diff --cached --quiet; then
+            echo "history unchanged"
+          else
+            git commit -m "chore(bot): append analysis history [skip ci]"
+            git push origin HEAD:main
+          fi
