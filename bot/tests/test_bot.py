@@ -1863,3 +1863,37 @@ class RedactCredUrlSlackConfigTest(unittest.TestCase):
             "xoxe.xoxp-1-" + "a" * 24 + " sk_" + "0123456789abcdef" * 3)
         for frag in ("s3cretpass", "hunter2pass", "xoxe", "sk_0123"):
             self.assertNotIn(frag, out)
+
+
+class EyeShoulderStretchTest(unittest.TestCase):
+    def test_whole_head_snap_eyes_pulled_back(self):
+        import accuracy, math
+        keys=["nose","l_eye","r_eye","l_ear","r_ear",
+              "l_shoulder","r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(15):
+            dx=-400.0 if i==7 else 0.0  # whole head snaps away
+            raw.append({"nose":[140.0+dx,70.0,0.95],
+                        "l_eye":[125.0+dx,68.0,0.95],
+                        "r_eye":[155.0+dx,68.0,0.95],
+                        "l_ear":[110.0+dx,75.0,0.95],
+                        "r_ear":[170.0+dx,75.0,0.95],
+                        "l_shoulder":[90.0,120.0,0.95],
+                        "r_shoulder":[190.0,120.0,0.95],
+                        "l_hip":[95.0,320.0,0.95],
+                        "r_hip":[185.0,320.0,0.95]})
+        out=accuracy.refine_poses(raw,keys,30.0)
+        d=math.hypot(out[7]["l_eye"][0]-out[7]["l_shoulder"][0],
+                     out[7]["l_eye"][1]-out[7]["l_shoulder"][1])
+        # normal eye-shoulder ~62 -> cap ~100, smoothing slack
+        self.assertLess(d,140)
+
+
+class RedactDatabricksClerkTest(unittest.TestCase):
+    def test_redact(self):
+        import security
+        out = security.redact(
+            "dapi" + "0123456789abcdef" * 2 + " pk_live_" + "a" * 24
+            + " rpa_" + "b" * 24 + " BSA" + "c" * 24)
+        for frag in ("dapi0123", "pk_live_", "rpa_bbb", "BSAccc"):
+            self.assertNotIn(frag, out)

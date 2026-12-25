@@ -1520,3 +1520,49 @@ test("safeMessageUrl rejects markdown-injecting history URLs", () => {
     message_url:"https://x.example/) [click](https://evil.example"}));
   assert.doesNotMatch(__test.topclipsLines(rows).join("\n"),/evil\.example/);
 });
+
+test("lowclipsLines worst clips with reliability", () => {
+  const rows=Array.from({length:6},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,
+    technique:"crossover",overall:90-i*10,reliability:i>=3?"low":"high",
+    message_url:"https://discord.com/channels/1/2/3"}));
+  const out=__test.lowclipsLines(rows).join("\n");
+  assert.match(out,/1\. \*\*40点\*\* クロスオーバー（2026-12-06・信頼度低）/);
+  assert.match(out,/信頼度「低」/);
+});
+
+test("genretrendLines per-genre trend", () => {
+  const rows=Array.from({length:12},(_,i)=>({ts:`2026-12-${String(i+1).padStart(2,"0")}T03:00:00Z`,
+    genre:i%2?"skate":"handling",overall:i<6?60:80}));
+  const out=__test.genretrendLines(rows).join("\n");
+  assert.match(out,/ハンドリング: 60→\*\*80点\*\*（\+20\.0・6本）/);
+  assert.match(out,/一番伸びてる|が一番伸びてる/);
+});
+
+test("recentbestLines recent vs all-time best", () => {
+  const now=Date.parse("2026-12-26T03:00:00Z");
+  const rows=[...Array(5)].map((_,i)=>({ts:`2026-12-${20+i}T03:00:00Z`,overall:70+i}));
+  rows.push({ts:"2026-11-01T03:00:00Z",overall:95});
+  const out=__test.recentbestLines(rows,now).join("\n");
+  assert.match(out,/直近7日: \*\*74点\*\*（5本）/);
+  assert.match(out,/全期間ベスト: \*\*95点\*\*/);
+  assert.match(out,/ベストから離れてる/);
+});
+
+test("tagperfLines tagged vs untagged", () => {
+  const rows=Array.from({length:10},(_,i)=>({overall:i<5?80:60,
+    tags:i<5?["氷上"]:[]}));
+  const out=__test.tagperfLines(rows).join("\n");
+  assert.match(out,/タグ付き: \*\*80\.0点\*\*（5本）/);
+  assert.match(out,/差: \*\*\+20\.0点\*\*/);
+  assert.match(out,/因果ではない/);
+});
+
+test("prototype technique/genre labels fall back to raw key", () => {
+  const rows=Array.from({length:6},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,
+    technique:"__proto__",genre:"constructor",overall:50+i}));
+  const low=__test.lowclipsLines(rows).join("\n");
+  assert.match(low,/__proto__/);
+  assert.doesNotMatch(low,/\[object Object\]/);
+  const top=__test.topclipsLines(rows).join("\n");
+  assert.doesNotMatch(top,/\[object Object\]/);
+});
