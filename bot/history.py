@@ -1,0 +1,53 @@
+"""JSON history (bot/history.json), committed back by GitHub Actions.
+
+Entries: {ts, technique, overall, axes, summary, message_url}
+The Worker reads this file via GitHub raw for /pb; weekly.py graphs it.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional
+
+DEFAULT_PATH = Path(__file__).resolve().parent / "history.json"
+
+
+def load(path: Path = DEFAULT_PATH) -> List[Dict]:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        return data.get("entries", []) if isinstance(data, dict) else list(data)
+    except Exception:
+        return []
+
+
+def save(entries: List[Dict], path: Path = DEFAULT_PATH) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"entries": entries}, ensure_ascii=False, indent=1),
+                    encoding="utf-8")
+    return path
+
+
+def make_entry(doc: Dict, message_url: Optional[str] = None) -> Dict:
+    return {
+        "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "technique": doc["meta"]["technique"],
+        "overall": doc["scores"]["overall"],
+        "axes": doc["scores"]["axes"],
+        "summary": {k: doc["summary"].get(k) for k in
+                    ("look_up_ratio", "avg_knee_angle", "dribble_hz",
+                     "weight_transfer_vel", "quick_release_ms")},
+        "message_url": message_url,
+    }
+
+
+def best(entries: List[Dict], technique: str) -> Optional[Dict]:
+    rows = [e for e in entries if e["technique"] == technique]
+    return max(rows, key=lambda e: e["overall"]) if rows else None
+
+
+def top(entries: List[Dict], technique: Optional[str] = None,
+        limit: int = 5) -> List[Dict]:
+    rows = [e for e in entries if technique is None or e["technique"] == technique]
+    return sorted(rows, key=lambda e: e["overall"], reverse=True)[:limit]

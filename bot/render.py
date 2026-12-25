@@ -279,3 +279,58 @@ def _gemini_cues(doc: Dict, pro: Dict, diffs: List[Dict]) -> Optional[str]:
         return data["candidates"][0]["content"]["parts"][0]["text"].strip()
     except Exception:
         return None
+
+
+def keyframe_sheet(result: Dict, dst: Path) -> Path:
+    """Mine (top) vs pro (bottom, DTW-matched) at up to 3 key moments."""
+    doc, pro = result["doc"], result["pro_doc"]
+    mine_frames = result["frames_bgr"]
+    pro_frames = _read_frames(result["pro_video"])
+    amap = result["dtw_map"]
+    events = [e for e in doc.get("events", []) if isinstance(e.get("frame"), int)]
+    picks = []
+    for e in events:
+        if all(abs(e["frame"] - p[0]) > 10 for p in picks):
+            picks.append((e["frame"], e.get("label", "")))
+        if len(picks) == 3:
+            break
+    if len(picks) < 3:  # fall back to 25/50/75% moments
+        n = len(doc["frames"])
+        for frac, lab in ((0.25, "序盤"), (0.5, "中盤"), (0.75, "終盤")):
+            f = int(n * frac)
+            if all(abs(f - p[0]) > 10 for p in picks):
+                picks.append((f, lab))
+            if len(picks) == 3:
+                break
+    picks = sorted(picks[:3])
+    cell_w, cell_h, label_h = 420, 300, 44
+    W, H = cell_w * len(picks), label_h + cell_h * 2
+    canvas = np.full((H, W, 3), 16, dtype=np.uint8)
+    mw, mh = doc["meta"]["video_width"], doc["meta"]["video_height"]
+    pw, ph = pro["meta"]["video_width"], pro["meta"]["video_height"]
+    for col, (fi, _lab) in enumerate(picks):
+        fi = min(fi, len(mine_frames) - 1, len(doc["frames"]) - 1)
+        cell = _fit(mine_frames[fi], cell_w, cell_h)
+        s = min(cell_w / mw, cell_h / mh)
+        _draw_skeleton(cell, doc["frames"][fi], CYAN,
+                       int((cell_w - mw * s) / 2), int((cell_h - mh * s) / 2), s, s)
+        canvas[label_h:label_h + cell_h, col * cell_w:(col + 1) * cell_w] = cell
+        pi = amap[min(fi, len(amap) - 1)]
+        pi = min(pi, len(pro["frames"]) - 1)
+        pimg = pro_frames[min(pi, len(pro_frames) - 1)] if pro_frames \
+            else np.zeros((ph, pw, 3), np.uint8)
+        cell2 = _fit(pimg, cell_w, cell_h)
+        s2 = min(cell_w / pw, cell_h / ph)
+        _draw_skeleton(cell2, pro["frames"][pi], ORANGE,
+                       int((cell_w - pw * s2) / 2), int((cell_h - ph * s2) / 2), s2, s2)
+        canvas[label_h + cell_h:, col * cell_w:(col + 1) * cell_w] = cell2
+    img = Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
+    d = ImageDraw.Draw(img)
+    for col, (fi, lab) in enumerate(picks):
+        t = doc["frames"][min(fi, len(doc["frames"]) - 1)]["t"]
+        d.text((col * cell_w + 14, 8), f"{lab}  t={t:.1f}s",
+               font=_font(26), fill=(241, 245, 249))
+    d.text((14, label_h + 8), "MINE", font=_font(26), fill=(34, 211, 238))
+    d.text((14, label_h + cell_h + 8), "PRO", font=_font(26), fill=(251, 146, 60))
+    img.save(dst)
+    return dst

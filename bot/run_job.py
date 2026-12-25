@@ -31,6 +31,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 API = "https://discord.com/api/v10"
 CHUNK = 1900
+GROWTH_CHANNEL_ID = os.environ.get("GROWTH_CHANNEL_ID", "1585889371859722421")
+COLOR_BLUE, COLOR_GREEN, COLOR_AMBER, COLOR_RED = 0x38BDF8, 0x34D399, 0xF59E0B, 0xEF4444
 
 
 def _auth_header() -> Dict[str, str]:
@@ -68,17 +70,22 @@ def create_thread(channel_id: str, name: str) -> str:
 
 
 def post_message(channel_id: str, content: str,
-                 files: Optional[List[Path]] = None) -> Dict:
+                 files: Optional[List[Path]] = None,
+                 embeds: Optional[List[Dict]] = None) -> Dict:
     if files:
         payload = {"content": content[:2000]}
+        if embeds:
+            payload["embeds"] = embeds
         multipart = {f"files[{i}]": (p.name, p.read_bytes())
                      for i, p in enumerate(files)}
         resp = _request("POST", f"{API}/channels/{channel_id}/messages",
                         data={"payload_json": json.dumps(payload)},
                         files=multipart)
     else:
-        resp = _request("POST", f"{API}/channels/{channel_id}/messages",
-                        json={"content": content[:2000]})
+        body = {"content": content[:2000]}
+        if embeds:
+            body["embeds"] = embeds
+        resp = _request("POST", f"{API}/channels/{channel_id}/messages", json=body)
     if not resp.ok:
         raise RuntimeError(f"Discord post failed {resp.status_code}: {resp.text[:300]}")
     return resp.json()
@@ -137,32 +144,40 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
         None if args.drill in (None, "", "auto") else args.drill,
         _float_or_none(args.start) or 0.0, _float_or_none(args.end),
         args.focus or "center", safe_name(args.filename or src.name))
-    # History is best-effort: Actions cache may or may not carry the DB.
-    best = None
-    store = None
-    try:
-        from store import Store
-        data_dir = Path(os.environ.get("BOT_DATA_DIR",
-                                       Path(__file__).parent / "data"))
-        store = Store(data_dir / "history.sqlite3")
-        best = store.best(result["technique"])
-    except Exception as exc:
-        print(f"history unavailable: {exc}", file=sys.stderr)
+    # History: bot/history.json, committed back by the workflow.
+    import drills
+    import history as hist
+    hist_path = Path(os.environ.get("HISTORY_PATH") or
+                     (out / "history.json" if args.dry_run else hist.DEFAULT_PATH))
+    entries = hist.load(hist_path if not args.dry_run or os.environ.get("HISTORY_PATH")
+                        else hist.DEFAULT_PATH)
+    prev_best = hist.best(entries, result["technique"])
+    best = {"overall": prev_best["overall"]} if prev_best else None
     overlay = render.overlay_video(result, out / "overlay.mp4")
     compare = render.compare_video(result, out / "compare.mp4")
     card = render.score_card(result, out / "score.png", best)
-    cues = render.coaching_cues(result, best)
+    keyframes = render.keyframe_sheet(result, out / "keyframes.png")
+    cues = render.coaching_cues(result, best) + "\n\n" + drills.drill_text(result["doc"])
     doc_json = out / "analysis.hymotion.json"
     doc_json.write_text(json.dumps(result["doc"], ensure_ascii=False),
                         encoding="utf-8")
-    row_id = store.add(result["doc"]) if store else None
-    return {"text": cues, "files": [card, overlay, compare, doc_json],
+    overall = result["doc"]["scores"]["overall"]
+    is_pb = prev_best is not None and overall > prev_best["overall"]
+    warns = [x for x in result["diffs"] if x["severity"] in ("warn", "bad")]
+    embed = {"title": f"{'🏆 自己ベスト更新！' if is_pb else '🏒 解析完了'} "
+                      f"{overall}/100",
+             "description": cues[:4000],
+             "color": COLOR_GREEN if is_pb else (COLOR_AMBER if warns else COLOR_BLUE)}
+    return {"text": "", "embeds": [embed],
+            "files": [keyframes, card, overlay, compare, doc_json],
             "thread_name": f"解析 {safe_name(args.filename or src.name)}",
-            "summary": {"technique": result["technique"],
-                        "overall": result["doc"]["scores"]["overall"],
+            "summary": {"technique": result["technique"], "overall": overall,
+                        "is_pb": is_pb,
+                        "prev_best": prev_best["overall"] if prev_best else None,
                         "detected": result["detected"],
                         "frames": result["frame_count"]},
-            "_store": store, "_row_id": row_id}
+            "_entry": hist.make_entry(result["doc"]), "_entries": entries,
+            "_hist_path": hist_path, "_doc": result["doc"]}
 
 
 def job_iq(args, work: Path, out: Path) -> Dict:
@@ -230,7 +245,9 @@ def main(argv=None) -> int:
         print(f"job failed: {exc}", file=sys.stderr)
         if not args.dry_run and args.channel_id:
             try:
-                post_message(args.channel_id, f"解析に失敗しました: {exc}")
+                post_message(args.channel_id, "", embeds=[{
+                    "title": "❌ 解析に失敗しました", "description": str(exc)[:1000],
+                    "color": COLOR_RED}])
             except Exception as post_exc:
                 print(f"error post failed: {post_exc}", file=sys.stderr)
             edit_original(args.application_id, args.interaction_token,
@@ -240,6 +257,9 @@ def main(argv=None) -> int:
                "files": [str(f) for f in result["files"]],
                **result["summary"]}
     if args.dry_run:
+        if result.get("_entry") is not None:
+            import history as hist
+            hist.save(result["_entries"] + [result["_entry"]], result["_hist_path"])
         print(json.dumps(summary, ensure_ascii=False))
         print(result["text"])
         return 0
@@ -248,17 +268,26 @@ def main(argv=None) -> int:
         return 1
     thread_id = create_thread(args.channel_id, result["thread_name"])
     if result["files"]:
-        sent = post_message(thread_id, result["text"], result["files"])
+        sent = post_message(thread_id, result["text"], result["files"],
+                            embeds=result.get("embeds"))
     else:
         post_long(thread_id, result["text"])
         sent = {}
-    store, row_id = result.get("_store"), result.get("_row_id")
-    if store and row_id and args.guild_id and sent.get("id"):
-        store.set_message_url(
-            row_id,
-            f"https://discord.com/channels/{args.guild_id}/{thread_id}/{sent['id']}")
-    edit_original(args.application_id, args.interaction_token,
-                  f"完了しました → <#{thread_id}>")
+    entry = result.get("_entry")
+    if entry is not None:
+        import history as hist
+        if args.guild_id and sent.get("id"):
+            entry["message_url"] = (f"https://discord.com/channels/"
+                                    f"{args.guild_id}/{thread_id}/{sent['id']}")
+        hist.save(result["_entries"] + [entry], result["_hist_path"])
+        if result["summary"].get("is_pb"):
+            tech = result["summary"]["technique"]
+            post_message(GROWTH_CHANNEL_ID, "", embeds=[{
+                "title": f"🏆 自己ベスト更新: {tech} {entry['overall']}点",
+                "description": (f"前回ベスト {result['summary']['prev_best']}点 → "
+                                f"{entry['overall']}点"
+                                + (f"\n{entry['message_url']}" if entry["message_url"] else "")),
+                "color": COLOR_GREEN}])
     print(json.dumps(summary, ensure_ascii=False))
     return 0
 

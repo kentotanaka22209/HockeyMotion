@@ -128,3 +128,15 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
   15秒切り抜き＋focus指定で使う。密集映像の精密解析はColab側
 - 出力動画は12MB目標（超過時は540p再エンコード）でDiscord添付上限に収める
 - 解析は直列処理。5〜10秒クリップで数十秒程度が目安
+
+## 追加機能（2026-12-25）
+- `/pb [drill]`: 自己ベストTOP5（Workerが `bot/history.json` を即答）
+- `/pro [drill]`: プロお手本ライブラリ（Worker即答）
+- 自己ベスト更新時は #growth-log へ緑Embed通知。履歴は解析ごとに
+  `bot/history.json` へ追記され、Actionsがコミットバックする
+  （analyze.yml は `contents: write`）。
+- 週間サマリー: `weekly.yml`（日曜12:00 UTC）が成長グラフPNG＋
+  サマリーを #growth-log へ投稿。
+- 解析結果には弱点1点＋ドリル2つ（`bot/drills.py`）と
+  キーフレーム比較PNG（自分/プロ横並べ）が付く。
+- Embed色: 通常 #38BDF8 / 自己ベスト #34D399 / 課題 #F59E0B / エラー #EF4444。
