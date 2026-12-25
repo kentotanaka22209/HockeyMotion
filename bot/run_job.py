@@ -144,7 +144,25 @@ def capture_memo(result: Dict) -> str:
         parts.append(f"比較対象 {result['pro_label']}")
     elif result.get("pro_available") is False:
         parts.append("比較対象なし（単体解析）")
+    hint=classify_hint(result)
+    if hint: parts.append(hint)
     return "・".join(parts)
+
+
+TECHNIQUE_LABELS={"forward_stride":"フォワードストライド","crossover":"クロスオーバー",
+ "stickhandling":"スティックハンドリング","wrist_shot":"リストショット",
+ "slap_shot":"スラップショット","sweep_pass":"スイープパス"}
+
+def classify_hint(result: Dict) -> str:
+    """When auto-classification is ambiguous, tell the user the
+    runner-up and how to pin the genre instead of silently scoring
+    against a possibly wrong pro."""
+    conf=result.get("classify_confidence")
+    runner=result.get("classify_runner_up")
+    if conf is None or conf>=0.65 or not runner: return ""
+    label=TECHNIQUE_LABELS.get(runner,runner)
+    return (f"⚠️ 種目判定が曖昧（確信度{conf:.0%}、次点:{label}）。"
+            "違う場合はジャンルを指定して再解析")
 
 
 def result_embed(overall: int, is_pb: bool, prev_best, cues: str,

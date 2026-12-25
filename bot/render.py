@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from pipeline import B, RULES
 import accuracy
+import security
 
 BONES = [("l_shoulder", "r_shoulder"), ("l_shoulder", "l_elbow"), ("l_elbow", "l_wrist"),
          ("r_shoulder", "r_elbow"), ("r_elbow", "r_wrist"), ("l_shoulder", "l_hip"),
@@ -389,7 +390,7 @@ def _gemini_cues(doc: Dict, pro: Dict, diffs: List[Dict]) -> Optional[str]:
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return None
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    model = security.safe_model_name(os.environ.get("GEMINI_MODEL"))
     prompt = ("ホッケー動作解析の数値です。数字中心で、次の1本で意識する具体的なキューを2つ、"
               "日本語で短く。\n" + json.dumps(
                   {"mine_scores": doc["scores"], "mine_summary": doc["summary"],

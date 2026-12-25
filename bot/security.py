@@ -83,6 +83,12 @@ def download_capped(url: str, dst: Path, max_bytes: int = MAX_DOWNLOAD_BYTES,
     dst = Path(dst)
     try:
         with requests.get(url, stream=True, timeout=timeout) as resp:
+            # Redirects must stay on the CDN allowlist (SSRF guard):
+            # a CDN URL 302ing elsewhere must not be followed blindly.
+            final_url=getattr(resp,"url","")
+            if isinstance(final_url,str) and final_url and not is_discord_cdn_url(final_url):
+                raise ValueError(
+                    "動画URLが許可されていません。Discordに添付した動画を使ってください。")
             resp.raise_for_status()
             declared = resp.headers.get("Content-Length")
             if declared and declared.isdigit() and int(declared) > max_bytes:
@@ -158,3 +164,11 @@ def humanize_error(exc) -> str:
     return ("解析中に予期しないエラーが起きました。"
             "🔁再試行ボタンで同じ動画をもう一度試せます。"
             "繰り返す場合は動画を短くして送り直してください。")
+
+
+_MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+def safe_model_name(name, default="gemini-2.5-flash") -> str:
+    """Env-provided model names go into a URL path; reject anything
+    with slashes/query so a bad env var cannot redirect the call."""
+    return name if name and _MODEL_RE.match(str(name)) else default

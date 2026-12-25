@@ -7,6 +7,7 @@ import json
 import os
 import urllib.request
 from pathlib import Path
+import security
 from typing import Optional
 
 
@@ -14,7 +15,7 @@ def _call(parts: list) -> Optional[str]:
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return None
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    model = security.safe_model_name(os.environ.get("GEMINI_MODEL"))
     req = urllib.request.Request(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         data=json.dumps({"contents": [{"parts": parts}]}).encode(),

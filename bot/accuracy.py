@@ -118,6 +118,22 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                     float(w_raw * p[key][1] + (1 - w_raw) * ys[i]), vis]
             else:
                 filled[i][key] = [float(xs[i]), float(ys[i]), vis]
+    # Spike rejection: a 1-frame landmark teleport (identity swap /
+    # occlusion snap) survives low-pass as a bump and corrupts peak
+    # metrics. Replace points deviating >6*MAD (min 25px) from the
+    # 5-frame rolling median with that median.
+    for key in pose_keys:
+        xy=np.array([filled[i][key][:2] for i in range(n)],dtype=np.float64)
+        if n>=5:
+            med=np.array([np.median(xy[max(0,i-2):i+3],axis=0) for i in range(n)])
+            dev=np.linalg.norm(xy-med,axis=1)
+            mad=float(np.median(dev))*1.4826
+            thresh=max(25.0,6.0*mad)
+            bad=dev>thresh
+            if bad.any() and not bad.all():
+                xy[bad]=med[bad]
+                for i in range(n):
+                    filled[i][key]=[float(xy[i][0]),float(xy[i][1]),filled[i][key][2]]
     # Zero-phase smoothing per key (positions only; visibility kept).
     # Confidence blend: keys seen poorly get a lower cutoff (stronger
     # smoothing) so jitter from half-trusted landmarks is damped more.

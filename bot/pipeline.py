@@ -392,75 +392,68 @@ def extract_poses_cached(video_path: Path, focus: str, cache_path: Path,
     return poses, knees, frames, w, h, fps, detected
 
 
+def _classify_signals(poses, tracks, w, h, fps):
+    """Shared heuristic signals + per-technique scores."""
+    n=len(poses)
+    hip_x=np.array([0.5*(p["l_hip"][0]+p["r_hip"][0]) for p in poses])/max(w,1)
+    hip_travel=float(np.percentile(hip_x,95)-np.percentile(hip_x,5))
+    ankle_gap=np.array([p["l_ankle"][0]-p["r_ankle"][0] for p in poses])
+    crossings=int(np.sum(np.diff(np.sign(ankle_gap))!=0))
+    puck_x=np.array([t["puck"][0] for t in tracks])/max(w,1)
+    puck_travel=float(np.percentile(puck_x,98)-np.percentile(puck_x,2))
+    wrist_y=np.array([min(p["l_wrist"][1],p["r_wrist"][1]) for p in poses])/max(h,1)
+    wrist_lift=float(np.percentile(wrist_y,95)-np.percentile(wrist_y,2))
+    sm=np.convolve(np.pad(puck_x,(1,1),mode="edge"),[0.25,0.5,0.25],mode="valid")
+    rev=0; last=0
+    for i in range(1,n):
+        d=sm[i]-sm[i-1]
+        if abs(d)<0.004: continue
+        cur=1 if d>0 else -1
+        if last and cur!=last: rev+=1
+        last=cur
+    dur=n/max(fps,1)
+    scores={"slap_shot":(2.0 if wrist_lift>0.35 else 0)+puck_travel,
+      "crossover":crossings*0.5+hip_travel,
+      "forward_stride":hip_travel*1.5+(0.5 if crossings>=2 else 0),
+      "stickhandling":rev/max(dur,0.1)*0.8,
+      "wrist_shot":puck_travel*1.2,"sweep_pass":puck_travel*0.9+0.1}
+    sig=dict(hip_travel=hip_travel,crossings=crossings,puck_travel=puck_travel,
+             wrist_lift=wrist_lift,rev=rev,dur=dur)
+    return sig,scores
+
+
 def classify_with_confidence(poses, tracks, w, h, fps, candidates=None):
-    """(technique, confidence 0-1, runner_up). Confidence from the
-    margin between top heuristic scores; explicit drill bypasses."""
-    technique = classify(poses, tracks, w, h, fps, candidates)
-    # Recompute lightweight signals for margin estimate.
-    n = len(poses)
-    if n < 10:
-        return technique, 0.3, None
-    hip_x = np.array([0.5 * (p["l_hip"][0] + p["r_hip"][0]) for p in poses]) / max(w, 1)
-    hip_travel = float(np.percentile(hip_x, 95) - np.percentile(hip_x, 5))
-    puck_x = np.array([t["puck"][0] for t in tracks]) / max(w, 1)
-    puck_travel = float(np.percentile(puck_x, 98) - np.percentile(puck_x, 2))
-    strength = max(hip_travel, puck_travel)
-    conf = float(min(0.95, 0.45 + strength))  # strong travel = clearer
-    cands = [c for c in (candidates or TECHNIQUES) if c != technique]
-    return technique, round(conf, 2), (cands[0] if cands else None)
+    """(technique, confidence, runner_up) from real score margin.
+
+    Confidence maps top-vs-second margin: tie~0.45, clear~0.95.
+    Runner-up is the actual second-ranked candidate."""
+    technique=classify(poses,tracks,w,h,fps,candidates)
+    if len(poses)<10: return technique,0.3,None
+    _,scores=_classify_signals(poses,tracks,w,h,fps)
+    cands=[c for c in (candidates or TECHNIQUES) if c in scores] or TECHNIQUES
+    ranked=sorted(cands,key=lambda c:-scores[c])
+    runner=next((c for c in ranked if c!=technique),None)
+    top=scores.get(technique,0.0); second=scores.get(runner,0.0) if runner else 0.0
+    margin=max(0.0,top-second)
+    conf=min(0.95,0.45+0.5*(margin/(margin+0.35)))
+    return technique,round(float(conf),2),runner
 
 
 def classify(poses, tracks, w, h, fps, candidates=None) -> str:
     """Heuristic technique guess; explicit drill always wins upstream."""
-    n = len(poses)
-    if n < 10:
+    if len(poses)<10: return "stickhandling"
+    sig,scores=_classify_signals(poses,tracks,w,h,fps)
+    cands=[c for c in (candidates or TECHNIQUES) if c in scores] or TECHNIQUES
+    if len(cands)==len(TECHNIQUES):
+        if sig["wrist_lift"]>0.35 and sig["puck_travel"]>0.25: return "slap_shot"
+        if sig["hip_travel"]>0.35 and sig["crossings"]>=2:
+            return "crossover" if sig["crossings"]>=4 else "forward_stride"
+        if sig["hip_travel"]>0.45: return "forward_stride"
+        if sig["rev"]/max(sig["dur"],0.1)>=1.2: return "stickhandling"
+        if sig["puck_travel"]>0.4: return "wrist_shot"
+        if sig["puck_travel"]>0.25: return "sweep_pass"
         return "stickhandling"
-    hip_x = np.array([0.5 * (p["l_hip"][0] + p["r_hip"][0]) for p in poses]) / max(w, 1)
-    hip_travel = float(np.percentile(hip_x, 95) - np.percentile(hip_x, 5))
-    ankle_gap = np.array([p["l_ankle"][0] - p["r_ankle"][0] for p in poses])
-    crossings = int(np.sum(np.diff(np.sign(ankle_gap)) != 0))
-    puck_x = np.array([t["puck"][0] for t in tracks]) / max(w, 1)
-    puck_travel = float(np.percentile(puck_x, 98) - np.percentile(puck_x, 2))
-    wrist_y = np.array([min(p["l_wrist"][1], p["r_wrist"][1]) for p in poses]) / max(h, 1)
-    wrist_lift = float(np.percentile(wrist_y, 95) - np.percentile(wrist_y, 2))
-    # puck direction reversals (dribble tempo)
-    sm = np.convolve(np.pad(puck_x, (1, 1), mode="edge"), [0.25, 0.5, 0.25], mode="valid")
-    rev = 0; last = 0
-    for i in range(1, n):
-        d = sm[i] - sm[i - 1]
-        if abs(d) < 0.004:
-            continue
-        cur = 1 if d > 0 else -1
-        if last and cur != last:
-            rev += 1
-        last = cur
-    dur = n / fps
-    # Per-technique heuristic scores; genre restricts the candidate set.
-    scores = {
-        "slap_shot": (2.0 if wrist_lift > 0.35 else 0) + puck_travel,
-        "crossover": crossings * 0.5 + hip_travel,
-        "forward_stride": hip_travel * 1.5 + (0.5 if crossings >= 2 else 0),
-        "stickhandling": rev / max(dur, 0.1) * 0.8,
-        "wrist_shot": puck_travel * 1.2,
-        "sweep_pass": puck_travel * 0.9 + 0.1,
-    }
-    cands = [c for c in (candidates or TECHNIQUES) if c in scores] or TECHNIQUES
-    if len(cands) == len(TECHNIQUES):
-        # auto: keep the original rule order (validated behavior)
-        if wrist_lift > 0.35 and puck_travel > 0.25:
-            return "slap_shot"
-        if hip_travel > 0.35 and crossings >= 2:
-            return "crossover" if crossings >= 4 else "forward_stride"
-        if hip_travel > 0.45:
-            return "forward_stride"
-        if rev / max(dur, 0.1) >= 1.2:
-            return "stickhandling"
-        if puck_travel > 0.4:
-            return "wrist_shot"
-        if puck_travel > 0.25:
-            return "sweep_pass"
-        return "stickhandling"
-    return max(cands, key=lambda c: scores[c])
+    return max(cands,key=lambda c:scores[c])
 
 
 def _load_template_doc(template_id: str, pro_dir: Path = PRO_DIR
@@ -823,6 +816,7 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             "detection_rate": rate, "mirror": bool(mirror),
             "technique": technique, "genre": genre, "hand": handed,
             "classify_confidence": class_conf,
+            "classify_runner_up": runner_up,
             "shooting": shooting, "puck_track": puck_track,
             "pro_mode": pro_mode, "pro_template": pro_template,
             "pro_label": pro_label, "pro_fallback": pro_fallback,
