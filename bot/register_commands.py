@@ -97,6 +97,21 @@ COMMANDS = [
         "type": 1,
     },
     {
+        "name": "help",
+        "description": "使い方とボタン（プライベート作成・プロ一覧・自己ベスト・クイズ）",
+        "type": 1,
+    },
+    {
+        "name": "mystats",
+        "description": "自分の解析数・種目別ベスト・直近の推移",
+        "type": 1,
+    },
+    {
+        "name": "quiz",
+        "description": "戦術IQクイズ（4択）",
+        "type": 1,
+    },
+    {
         "name": "match",
         "description": "自分の試合切り抜きを戦術・判断分析",
         "type": 1,

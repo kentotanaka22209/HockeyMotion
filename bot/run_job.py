@@ -252,6 +252,8 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
          "custom_id": f"result:share:{ref}"},
         {"type": 2, "style": 2, "label": "🔁 L/R反転で再解析",
          "custom_id": f"result:mirror:{ref}"},
+        {"type": 2, "style": 2, "label": "📊 成長グラフ",
+         "custom_id": f"result:graph:{ref}"},
     ]}]
     return {"text": "", "embeds": [embed], "components": components,
             "files": [keyframes, card, overlay, compare, doc_json],

@@ -10,6 +10,13 @@
 | `/analyze video [drill] [start] [end] [focus]` | フォーム解析。drill省略で自動分類、focusは自分が映る位置（左/中央/右） |
 | `/iq youtube_url [start] [end]` | プロの試合動画をGeminiで戦術解説（要GEMINI_API_KEY） |
 | `/match video` | 自分の試合切り抜きをGeminiで判断分析（要GEMINI_API_KEY、60秒以内推奨） |
+| `/help` | 使い方Embed＋ボタン（プライベート作成/プロ一覧/自己ベスト/クイズ）、自分だけ表示 |
+| `/mystats` | 自分の解析数・種目別ベスト・直近推移（自分だけ表示） |
+| `/quiz` | 戦術IQクイズ4択（`bot/quiz.json` 20問、Worker即判定＋解説） |
+| `/pb` `/pro` | 自己ベストTOP5 / プロお手本ライブラリ |
+
+解析結果のボタン: 📩DMに送る / 🌐全体に共有 / 🔁L/R反転で再解析 / 📊成長グラフ
+（グラフは `graph.yml` + `bot/graph_job.py` が本人の推移PNGをスレッドへ投稿）。
 
 解析は最大15秒・720p・30fpsに正規化してMediaPipe Poseで骨格抽出、
 `shared/rules/biomechanics_rules.json` と `shared/pro_library/` のプロテンプレートで
