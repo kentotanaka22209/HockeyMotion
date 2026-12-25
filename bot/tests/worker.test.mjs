@@ -1335,3 +1335,51 @@ test("techgapLines strongest vs weakest technique", () => {
   assert.match(out,/最強−最弱の差: \*\*40\.0点\*\*/);
   assert.doesNotMatch(out,/スラップショット/);
 });
+
+test("qualityLines reliability mix and detection rate", () => {
+  const rows=[
+    {overall:80,reliability:"高",detection_rate:0.95},
+    {overall:70,reliability:"中",detection_rate:0.85},
+    {overall:60,reliability:"低",detection_rate:0.55},
+    {overall:65,reliability:"低",detection_rate:2}];
+  const out=__test.qualityLines(rows).join("\n");
+  assert.match(out,/高 \*\*1本\*\* \/ 中 1本 \/ 低 2本/);
+  assert.match(out,/検出率 平均 \*\*78%\*\*（3本）/);
+  assert.match(out,/信頼度「低」が多い/);
+});
+
+test("coverageLines axis 70+ share", () => {
+  const rows=Array.from({length:6},(_,i)=>({overall:70,
+    axes:{stance:i<3?80:60,vision:90}}));
+  const out=__test.coverageLines(rows).join("\n");
+  assert.match(out,/視野: 70点以上 \*\*100%\*\*（6本）/);
+  assert.match(out,/姿勢・膝: 70点以上 \*\*50%\*\*/);
+});
+
+test("metricsLines raw metric trend", () => {
+  const rows=Array.from({length:8},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,overall:70,
+    summary:{look_up_ratio:i<4?0.4:0.7,avg_knee_angle:i<4?120:105}}));
+  const out=__test.metricsLines(rows).join("\n");
+  assert.match(out,/ヘッドアップ率: 40% → \*\*70%\*\*/);
+  assert.match(out,/平均膝角: 120\.0° → \*\*105\.0°\*\*/);
+});
+
+test("genremixLines genre share", () => {
+  const rows=[...Array(8)].map(()=>({overall:70,genre:"skate"}))
+    .concat([{overall:60,genre:"handling"},{overall:80,genre:"handling"}]);
+  const out=__test.genremixLines(rows).join("\n");
+  assert.match(out,/スケート: \*\*80%\*\*（8本・平均70\.0点）/);
+  assert.match(out,/偏ってる/);
+});
+
+test("null metrics are not counted as zeroes", () => {
+  const q=__test.qualityLines([
+    {overall:80,reliability:"高",detection_rate:0.9},
+    {overall:70,reliability:"高",detection_rate:null},
+    {overall:60,reliability:"中",detection_rate:""}]).join("\n");
+  assert.match(q,/検出率 平均 \*\*90%\*\*（1本）/);
+  const rows=Array.from({length:6},(_,i)=>({overall:70,
+    axes:{stance:i<3?80:null}}));
+  // only 3 numeric stance values (<5) -> axis excluded entirely
+  assert.doesNotMatch(__test.coverageLines(rows).join("\n"),/姿勢・膝/);
+});

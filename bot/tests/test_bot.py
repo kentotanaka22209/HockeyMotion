@@ -1748,3 +1748,30 @@ class RedactFigmaReplicateTest(unittest.TestCase):
                               + " pplx-" + "c" * 24 + " gsk_" + "d" * 24)
         for frag in ("figd_", "r8_bbb", "pplx-", "gsk_"):
             self.assertNotIn(frag, out)
+
+
+class HeadSegmentStretchTest(unittest.TestCase):
+    def test_ear_snap_pulled_back(self):
+        import accuracy, math
+        keys=["nose","l_ear","r_ear","l_shoulder","r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(15):
+            ear=[70.0,80.0,0.95]
+            if i==7: ear=[-200.0,80.0,0.95]  # ear snaps far away
+            raw.append({"nose":[100.0,80.0,0.95],"l_ear":ear,
+                        "r_ear":[130.0,80.0,0.95],
+                        "l_shoulder":[90.0,100.0,0.95],"r_shoulder":[190.0,100.0,0.95],
+                        "l_hip":[95.0,300.0,0.95],"r_hip":[185.0,300.0,0.95]})
+        out=accuracy.refine_poses(raw,keys,30.0)
+        d=math.hypot(out[7]["l_ear"][0]-out[7]["nose"][0],
+                     out[7]["l_ear"][1]-out[7]["nose"][1])
+        self.assertLess(d,90)  # boundary 1.8*30=54, smoothing slack
+
+
+class RedactFireworksPineconeTest(unittest.TestCase):
+    def test_redact(self):
+        import security
+        out = security.redact("fw_" + "a" * 24 + " pcsk_" + "b" * 24
+                              + " lsv2_pt_" + "c" * 24 + " ak-" + "d" * 24)
+        for frag in ("fw_aaa", "pcsk_", "lsv2_", "ak-ddd"):
+            self.assertNotIn(frag, out)
