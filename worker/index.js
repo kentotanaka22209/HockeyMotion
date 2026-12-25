@@ -51,7 +51,7 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   skate_handling: ["stickhandling", "crossover", "forward_stride"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -372,6 +372,9 @@ const COMMAND_CHANNELS = {
   mystats: ["growth_log", "home", "private", "thread"],
   compare: ["growth_log", "home", "private", "thread"],
   find: ["growth_log", "home", "private", "thread"],
+  goal: ["growth_log", "home", "private", "thread"],
+  drill: ["growth_log", "home", "private", "thread"],
+  streak: ["growth_log", "home", "private", "thread"],
   admin: ["admin_panel"],
   // help / pro / quiz: ephemeral learning tools, allowed anywhere.
 };
@@ -764,6 +767,145 @@ async function handleFind(env, interaction) {
 }
 
 
+// /goal: gap to a target score + rough sessions estimate from own
+// recent trend (no storage; target passed each time, default best+5).
+function goalLines(rows, target) {
+  const best = Math.max(...rows.map(e => e.overall));
+  const recent = rows.slice(-5);
+  const avg = recent.reduce((a, e) => a + e.overall, 0) / recent.length;
+  const gap = target - best;
+  const lines = [`自己ベスト **${best}点** / 直近${recent.length}本平均 **${Math.round(avg)}点**`,
+    `目標 **${target}点** まであと **${Math.max(gap, 0)}点**`];
+  if (gap <= 0) { lines.push("🎉 目標達成済み！次は +5点 を狙おう。"); return lines; }
+  // Trend: linear slope over last up to 8 entries (points/session).
+  const tail = rows.slice(-8);
+  if (tail.length >= 3) {
+    const n = tail.length, mx = (n - 1) / 2;
+    const my = tail.reduce((a, e) => a + e.overall, 0) / n;
+    let num = 0, den = 0;
+    tail.forEach((e, i) => { num += (i - mx) * (e.overall - my); den += (i - mx) ** 2; });
+    const slope = den ? num / den : 0;
+    if (slope > 0.2)
+      lines.push(`直近の伸び 約+${slope.toFixed(1)}点/本 → このペースで約**${Math.ceil(gap / slope)}本**（目安）`);
+    else lines.push("直近は横ばい。弱点軸のドリル（/drill）で1点集中がおすすめ。");
+  }
+  const weak = {};
+  for (const e of recent) for (const [ax, v] of Object.entries(e.axes ?? {}))
+    (weak[ax] ??= []).push(v);
+  const weakSorted = Object.entries(weak)
+    .map(([ax, vs]) => [ax, vs.reduce((a, b) => a + b, 0) / vs.length])
+    .sort((a, b) => a[1] - b[1]);
+  if (weakSorted.length)
+    lines.push(`伸ばす軸: **${AXIS_LABELS[weakSorted[0][0]] ?? weakSorted[0][0]}**（直近平均${Math.round(weakSorted[0][1])}点）`);
+  return lines;
+}
+async function handleGoal(env, interaction) {
+  const { opts } = parseOptions(interaction);
+  let entries = [];
+  try { entries = (await fetchHistory(env)).entries ?? []; } catch {}
+  if (!Array.isArray(entries)) entries = [];
+  let mine = entries.filter(e => e && e.user_id === userId(interaction) &&
+      Number.isFinite(e.overall))
+    .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  if (opts.drill) mine = mine.filter(e => e.technique === opts.drill);
+  else if (mine.length) mine = mine.filter(e => e.technique === mine[mine.length - 1].technique);
+  if (!mine.length)
+    return embedReply("🎯 目標", "まだ記録がありません。まず1本解析して基準を作ろう。", COLOR_AMBER, true);
+  const best = Math.max(...mine.map(e => e.overall));
+  const target = Math.min(100, Math.max(1,
+    Math.round(Number(opts.target) || Math.min(100, best + 5))));
+  const tech = mine[mine.length - 1].technique;
+  return embedReply(`🎯 目標（${TECH_LABELS[tech] ?? tech}）`,
+    goalLines(mine, target).join("\n"), COLOR_BLUE, true);
+}
+
+// /drill: today's menu from own weakest axis (recent 5 average).
+const AXIS_DRILLS = {
+  stance: ["低姿勢保持60秒×3", "壁際スクワット姿勢30秒×3", "低姿勢グライド20m×4"],
+  rom_power: ["最大可動域でゆっくり反復×15", "片足プッシュ→2秒グライド×10", "ラテラルバウンド15回×3"],
+  vision: ["ヘッドアップ反復60秒×3", "コーン3点を見ながら滑走×6", "壁の数字読みドリブル60秒×3"],
+  tempo_release: ["メトロノーム反復60秒×3", "クイック反復20秒×5", "合図で即リリース×15"],
+  stability: ["片足バランス60秒×左右3", "ゆっくり反復（3秒/回）×10", "左右均等チェック反復×左右10"],
+};
+async function handleDrill(env, interaction) {
+  const { opts } = parseOptions(interaction);
+  let entries = [];
+  try { entries = (await fetchHistory(env)).entries ?? []; } catch {}
+  if (!Array.isArray(entries)) entries = [];
+  let mine = entries.filter(e => e && e.user_id === userId(interaction) &&
+      e.axes && typeof e.axes === "object")
+    .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  if (opts.drill) mine = mine.filter(e => e.technique === opts.drill);
+  const recent = mine.slice(-5);
+  if (!recent.length)
+    return embedReply("🏋️ 今日のドリル",
+      "記録がまだありません。まず1本解析すると、弱点軸に合わせたメニューを出します。\n" +
+      "とりあえず: 低姿勢保持60秒×3 / ヘッドアップ反復60秒×3", COLOR_AMBER, true);
+  const avg = {};
+  for (const e of recent) for (const [ax, v] of Object.entries(e.axes))
+    if (Number.isFinite(v)) (avg[ax] ??= []).push(v);
+  const sorted = Object.entries(avg)
+    .map(([ax, vs]) => [ax, vs.reduce((a, b) => a + b, 0) / vs.length])
+    .sort((a, b) => a[1] - b[1]);
+  const [weakAx, weakVal] = sorted[0];
+  const tech = recent[recent.length - 1].technique;
+  const lines = [
+    `対象: **${TECH_LABELS[tech] ?? tech}**（直近${recent.length}本）`,
+    `弱点軸: **${AXIS_LABELS[weakAx] ?? weakAx}**（平均${Math.round(weakVal)}点）`,
+    "", "**今日のメニュー（15分）**",
+    ...(AXIS_DRILLS[weakAx] ?? []).map((d, i) => `${i + 1}. ${d}`),
+    "", "終わったら同じ種目を1本撮って `/analyze` → `/compare` で変化を確認。",
+  ];
+  if (sorted.length > 1)
+    lines.push(`次点: ${AXIS_LABELS[sorted[1][0]] ?? sorted[1][0]}（平均${Math.round(sorted[1][1])}点）`);
+  return embedReply("🏋️ 今日のドリル", lines.join("\n"), COLOR_GREEN, true);
+}
+
+// /streak: last-14-days activity calendar (analysis + quiz, JST days)
+// and current consecutive-day streak. Dates from entry ts (ISO).
+function jstDay(ts) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+}
+function streakLines(days, today = new Date()) {
+  const set = new Set(days.filter(Boolean));
+  const todayJst = jstDay(today.toISOString());
+  const cal = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(new Date(todayJst + "T00:00:00Z").getTime() - i * 86400_000)
+      .toISOString().slice(0, 10);
+    cal.push(set.has(d) ? "🟩" : "⬜");
+  }
+  let streak = 0;
+  // Today not yet active does not break yesterday's streak.
+  let cursor = set.has(todayJst) ? 0 : 1;
+  for (;; cursor++) {
+    const d = new Date(new Date(todayJst + "T00:00:00Z").getTime() - cursor * 86400_000)
+      .toISOString().slice(0, 10);
+    if (!set.has(d)) break;
+    streak++;
+  }
+  const active14 = cal.filter(c => c === "🟩").length;
+  return [`直近14日: ${cal.join("")}（活動 ${active14}日）`,
+    `🔥 連続 **${streak}日**${set.has(todayJst) ? "" : "（今日まだ。1本解析かクイズで継続）"}`];
+}
+async function handleStreak(env, interaction) {
+  const uid = userId(interaction);
+  let entries = [];
+  try { entries = (await fetchHistory(env)).entries ?? []; } catch {}
+  if (!Array.isArray(entries)) entries = [];
+  const quiz = await fetchQuizScores(env).catch(() => []);
+  const days = [
+    ...entries.filter(e => e && e.user_id === uid).map(e => jstDay(e.ts)),
+    ...(Array.isArray(quiz) ? quiz : []).filter(e => e && e.user_id === uid).map(e => jstDay(e.ts)),
+  ];
+  if (!days.filter(Boolean).length)
+    return embedReply("🔥 継続記録", "まだ活動記録がありません。解析1本かクイズ1問から始めよう。", COLOR_AMBER, true);
+  return embedReply("🔥 継続記録（解析＋クイズ）",
+    streakLines(days).join("\n"), COLOR_GREEN, true);
+}
+
 const VOICE_GUIDE = [
   "🎙️ **音声メモの残し方**（練習直後の気づきを30秒で）",
   "① 🔒自分専用チャンネルを開く（結果スレッド内でもOK）",
@@ -843,7 +985,7 @@ function handleHelp() {
         "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
         "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
         "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
-        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/voice` 音声メモ案内",
+        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・`/drill` 今日のメニュー・`/streak` 継続記録・`/voice` 音声メモ案内",
       ].join("\n\n") }],
     components: [
       { type: 1, components: [{
@@ -1550,7 +1692,7 @@ function handleComponent(env, interaction, ctx) {
     const cat = interaction.data?.values?.[0] ?? "analyze";
     const texts = {
       analyze: "🎯 **動画解析**\n①🔒専用チャンネルを作る ②その中で `/analyze` に動画添付（必須は動画だけ） ③数分待つ。\nジャンル・比べる相手・利き手は任意。15秒程度・全身が大きく映る動画が精度◎。",
-      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分（📈-growth-log）。",
+      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分、`/goal` 目標までの差と到達目安、`/drill` 弱点軸メニュー、`/streak` 14日継続カレンダー（📈-growth-log）。",
       iq: "🧠 **IQ・試合**\n`/quiz` 戦術4択（どこでも可）、`/iq` YouTubeプロ試合の解説、`/match` 自分の試合クリップ分析（🧠-match-iqか専用チャンネル）。",
       voice: VOICE_GUIDE,
       share: "🌐 **共有**\n解析結果は専用チャンネル内だけ。結果下のボタンでDM送信・全体共有（確認ステップあり、実体コピーなので専用チャンネルを消しても残ります）。",
@@ -1753,7 +1895,7 @@ export default {
         user_id: userId(interaction) });
       const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice,
+               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak,
              }[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
@@ -1807,7 +1949,7 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
-  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
+  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
