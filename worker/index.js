@@ -51,7 +51,7 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   skate_handling: ["stickhandling", "crossover", "forward_stride"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -221,6 +221,12 @@ async function fetchRepoJson(env, path) {
   return resp.json();
 }
 
+// History rows are user-influenced JSON: keep only rows with a finite
+// score so sorts/averages never produce NaN or crash on null rows.
+function validEntries(entries) {
+  return (Array.isArray(entries) ? entries : [])
+    .filter(e => e && typeof e === "object" && Number.isFinite(e.overall));
+}
 const NO_MENTIONS = { parse: [] };
 function embedReply(title, description, color = COLOR_BLUE, ephemeralFlag = false) {
   // Discord caps embed description at 4096 / title at 256; truncate
@@ -376,6 +382,8 @@ const COMMAND_CHANNELS = {
   drill: ["growth_log", "home", "private", "thread"],
   streak: ["growth_log", "home", "private", "thread"],
   report: ["growth_log", "home", "private", "thread"],
+  badge: ["growth_log", "home", "private", "thread"],
+  today: ["growth_log", "home", "private", "thread"],
   admin: ["admin_panel"],
   // help / pro / quiz: ephemeral learning tools, allowed anywhere.
 };
@@ -461,7 +469,8 @@ const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com",
 function urlHostAllowed(url, hosts) {
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && hosts.has(u.hostname.toLowerCase());
+    return u.protocol === "https:" && !u.username && !u.password &&
+      (!u.port || u.port === "443") && hosts.has(u.hostname.toLowerCase());
   } catch { return false; }
 }
 const isDiscordCdnUrl = (url) => urlHostAllowed(url, DISCORD_CDN_HOSTS);
@@ -644,7 +653,7 @@ async function handlePb(env, interaction, ephemeralFlag = true) {
   const { opts } = parseOptions(interaction);
   let entries = [];
   try {
-    entries = (await fetchHistory(env)).entries ?? [];
+    entries = validEntries((await fetchHistory(env)).entries);
   } catch { /* no history yet */ }
   const techs = opts.drill ? [opts.drill] : Object.keys(TECH_LABELS);
   const lines = [];
@@ -672,7 +681,7 @@ async function handlePb(env, interaction, ephemeralFlag = true) {
 async function handleLeaderboard(env, interaction) {
   const { opts } = parseOptions(interaction);
   let entries = [];
-  try { entries = (await fetchHistory(env)).entries ?? []; } catch { /* none */ }
+  try { entries = validEntries((await fetchHistory(env)).entries); } catch { /* none */ }
   const settings = await fetchUserSettings(env);
   const techs = opts.drill ? [opts.drill] : Object.keys(TECH_LABELS);
   const lines = [];
@@ -849,6 +858,9 @@ async function handleDrill(env, interaction) {
   const sorted = Object.entries(avg)
     .map(([ax, vs]) => [ax, vs.reduce((a, b) => a + b, 0) / vs.length])
     .sort((a, b) => a[1] - b[1]);
+  if (!sorted.length)
+    return embedReply("🏋️ 今日のドリル",
+      "軸データのある記録がまだありません。まず1本解析してみよう。", COLOR_AMBER, true);
   const [weakAx, weakVal] = sorted[0];
   const tech = recent[recent.length - 1].technique;
   const lines = [
@@ -938,6 +950,92 @@ async function handleReport(env, interaction) {
   const mine = entries.filter(e => e && e.user_id === userId(interaction));
   if (!mine.length) return embedReply("📋 レポート", "まだ記録がありません。まず1本解析しよう。", COLOR_AMBER, true);
   return embedReply("📋 自分のレポート", reportLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /badge: achievement badges from own history + quiz (ephemeral).
+// Purely derived, no storage; malformed rows are ignored.
+function badgeLines(entries, quiz = []) {
+  const valid = (Array.isArray(entries) ? entries : [])
+    .filter(e => e && Number.isFinite(e.overall));
+  const quizValid = (Array.isArray(quiz) ? quiz : []).filter(e => e);
+  const best = valid.length ? Math.max(...valid.map(e => e.overall)) : 0;
+  const techs = new Set(valid.map(e => e.technique).filter(t => TECH_LABELS[t]));
+  const days = new Set(valid.map(e => jstDay(e.ts)).filter(Boolean));
+  const quizCorrect = quizValid.filter(e => e.correct).length;
+  const defs = [
+    ["🌱", "初解析", valid.length >= 1, `あと${Math.max(0, 1 - valid.length)}本`],
+    ["🔟", "解析10本", valid.length >= 10, `あと${Math.max(0, 10 - valid.length)}本`],
+    ["🏅", "解析25本", valid.length >= 25, `あと${Math.max(0, 25 - valid.length)}本`],
+    ["⭐", "ベスト70点", best >= 70, `現在${best}点`],
+    ["🌟", "ベスト80点", best >= 80, `現在${best}点`],
+    ["👑", "ベスト90点", best >= 90, `現在${best}点`],
+    ["🎯", "全6種目制覇", techs.size >= 6, `現在${techs.size}/6種目`],
+    ["📅", "活動7日", days.size >= 7, `現在${days.size}日`],
+    ["🧠", "クイズ正解10問", quizCorrect >= 10, `現在${quizCorrect}問`],
+  ];
+  const earned = defs.filter(d => d[2]);
+  const lines = [`獲得 **${earned.length}/${defs.length}**`];
+  for (const [icon, name, ok, hint] of defs)
+    lines.push(ok ? `${icon} **${name}** ✅` : `⬜ ${name}（${hint}）`);
+  if (!valid.length && !quizValid.length)
+    lines.push("", "まず1本解析かクイズ1問で最初のバッジを取ろう。");
+  return lines;
+}
+async function handleBadge(env, interaction) {
+  let entries = [];
+  try { entries = (await fetchHistory(env)).entries ?? []; } catch {}
+  if (!Array.isArray(entries)) entries = [];
+  const mine = entries.filter(e => e && e.user_id === userId(interaction));
+  const quiz = (await fetchQuizScores(env).catch(() => []))
+    .filter(e => e && e.user_id === userId(interaction));
+  return embedReply("🏅 実績バッジ", badgeLines(mine, quiz).join("\n"),
+    COLOR_GREEN, true);
+}
+
+// /today: one-screen daily plan from own recent data (ephemeral).
+function todayLines(entries, quiz = [], now = new Date()) {
+  const valid = validEntries(entries)
+    .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  const today = jstDay(now.toISOString());
+  const analyzedToday = valid.some(e => jstDay(e.ts) === today);
+  const quizToday = (Array.isArray(quiz) ? quiz : [])
+    .some(e => e && jstDay(e.ts) === today);
+  const lines = [];
+  lines.push(analyzedToday ? "✅ 今日の解析: 済み" :
+    "🎬 今日の解析: まだ（1本撮って `/analyze`）");
+  lines.push(quizToday ? "✅ 今日のクイズ: 済み" :
+    "🧠 今日のクイズ: まだ（`/quiz` 1問）");
+  if (valid.length) {
+    const recent = valid.slice(-5);
+    const axes = {};
+    for (const e of recent) for (const [ax, v] of Object.entries(e.axes ?? {}))
+      if (Number.isFinite(v)) (axes[ax] ??= []).push(v);
+    const sorted = Object.entries(axes)
+      .map(([ax, vs]) => [ax, vs.reduce((a, b) => a + b, 0) / vs.length])
+      .sort((a, b) => a[1] - b[1]);
+    if (sorted.length) {
+      const [ax, val] = sorted[0];
+      lines.push(`🏋️ 重点軸: **${AXIS_LABELS[ax] ?? ax}**（直近平均${Math.round(val)}点）`);
+      const menu = (AXIS_DRILLS[ax] ?? [])[0];
+      if (menu) lines.push(`　→ ${menu}（詳細は \`/drill\`）`);
+    }
+    const last = valid[valid.length - 1];
+    lines.push(`📌 最新: ${TECH_LABELS[last.technique] ?? last.technique} ${last.overall}点` +
+      `（${String(last.ts ?? "").slice(0, 10)}）→ 次は \`/compare\` で変化確認`);
+  } else {
+    lines.push("🌱 まずは1本解析して基準を作ろう（`/checklist` で撮影準備）。");
+  }
+  return lines;
+}
+async function handleToday(env, interaction) {
+  let entries = [];
+  try { entries = (await fetchHistory(env)).entries ?? []; } catch {}
+  const mine = (Array.isArray(entries) ? entries : [])
+    .filter(e => e && e.user_id === userId(interaction));
+  const quiz = (await fetchQuizScores(env).catch(() => []))
+    .filter(e => e && e.user_id === userId(interaction));
+  return embedReply("📅 今日やること", todayLines(mine, quiz).join("\n"),
+    COLOR_BLUE, true);
 }
 // /checklist: pre-shoot checklist by genre (anywhere, ephemeral).
 const SHOOT_CHECKLISTS = {
@@ -1035,7 +1133,7 @@ function handleHelp() {
         "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
         "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
         "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
-        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・`/drill` 今日のメニュー・`/streak` 継続記録・`/voice` 音声メモ案内",
+        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・`/drill` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/badge` 実績・`/voice` 音声メモ案内",
       ].join("\n\n") }],
     components: [
       { type: 1, components: [{
@@ -1083,7 +1181,7 @@ function mystatsReply(description, color, optedOut) {
 async function handleMystats(env, interaction) {
   const uid = userId(interaction);
   let entries = [];
-  try { entries = (await fetchHistory(env)).entries ?? []; } catch { /* none */ }
+  try { entries = validEntries((await fetchHistory(env)).entries); } catch { /* none */ }
   const mine = entries.filter(e => e.user_id === uid)
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
   const quizMine = (await fetchQuizScores(env))
@@ -1742,7 +1840,7 @@ function handleComponent(env, interaction, ctx) {
     const cat = interaction.data?.values?.[0] ?? "analyze";
     const texts = {
       analyze: "🎯 **動画解析**\n①🔒専用チャンネルを作る ②その中で `/analyze` に動画添付（必須は動画だけ） ③数分待つ。\nジャンル・比べる相手・利き手は任意。15秒程度・全身が大きく映る動画が精度◎。",
-      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分、`/goal` 目標までの差と到達目安、`/drill` 弱点軸メニュー、`/streak` 14日継続カレンダー、`/report` 7/28日レポート、`/checklist` 撮影チェック（📈-growth-log）。",
+      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分、`/goal` 目標までの差と到達目安、`/drill` 弱点軸メニュー、`/streak` 14日継続カレンダー、`/report` 7/28日レポート、`/today` 今日やること、`/badge` 実績バッジ、`/checklist` 撮影チェック（📈-growth-log）。",
       iq: "🧠 **IQ・試合**\n`/quiz` 戦術4択（どこでも可）、`/iq` YouTubeプロ試合の解説、`/match` 自分の試合クリップ分析（🧠-match-iqか専用チャンネル）。",
       voice: VOICE_GUIDE,
       share: "🌐 **共有**\n解析結果は専用チャンネル内だけ。結果下のボタンでDM送信・全体共有（確認ステップあり、実体コピーなので専用チャンネルを消しても残ります）。",
@@ -1945,7 +2043,7 @@ export default {
         user_id: userId(interaction) });
       const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist,
+               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday,
              }[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
@@ -1999,7 +2097,7 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
-  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
+  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
