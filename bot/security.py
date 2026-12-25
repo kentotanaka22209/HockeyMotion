@@ -94,6 +94,10 @@ _COOKIE_RE = re.compile(r"(?i)\b(cookie|set-cookie)\s*:\s*[^\r\n]+")
 _TELEGRAM_RE = re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}\b")
 _NOTION_RE = re.compile(r"\b(?:secret_|ntn_)[A-Za-z0-9]{20,}\b")
 _LINEAR_RE = re.compile(r"\blin_api_[A-Za-z0-9]{20,}\b")
+_GOOGLE_OAUTH_RE = re.compile(r"\b(?:GOCSPX-[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9_-]{20,})\b")
+_SUPABASE_RE = re.compile(r"\bsbp_[A-Za-z0-9]{20,}\b")
+_DIGITALOCEAN_RE = re.compile(r"\bdop_v1_[A-Za-z0-9]{20,}\b")
+_FACEBOOK_RE = re.compile(r"\bEAACEdEose0cBA[A-Za-z0-9]{20,}\b")
 
 
 def redact(text) -> str:
@@ -126,6 +130,10 @@ def redact(text) -> str:
     s = _TELEGRAM_RE.sub("[token]", s)
     s = _NOTION_RE.sub("[token]", s)
     s = _LINEAR_RE.sub("[token]", s)
+    s = _GOOGLE_OAUTH_RE.sub("[token]", s)
+    s = _SUPABASE_RE.sub("[token]", s)
+    s = _DIGITALOCEAN_RE.sub("[token]", s)
+    s = _FACEBOOK_RE.sub("[token]", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)
     s = _AUTH_RE.sub("authorization: [token]", s)

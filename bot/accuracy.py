@@ -330,6 +330,35 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                 if lens[i] > 1e-6:
                     b = a + (b - a) * (target / lens[i])
                     filled[i][hip] = [float(b[0]), float(b[1]), filled[i][hip][2]]
+    # Torso-length consistency: shoulder-midpoint to hip-midpoint
+    # distance only changes with crouch/perspective, so a frame
+    # deviating >40% is both hips (or shoulders) snapping together,
+    # which width/diagonal checks can miss. Translate both hips
+    # along the torso axis to the boundary, preserving hip width.
+    if all(k in pose_keys for k in
+           ("l_shoulder", "r_shoulder", "l_hip", "r_hip")) and n >= 5:
+        lens = []
+        for i in range(n):
+            sh = 0.5 * (np.array(filled[i]["l_shoulder"][:2])
+                        + np.array(filled[i]["r_shoulder"][:2]))
+            hip = 0.5 * (np.array(filled[i]["l_hip"][:2])
+                         + np.array(filled[i]["r_hip"][:2]))
+            lens.append(float(np.linalg.norm(hip - sh)))
+        med = float(np.median(lens))
+        if med > 1.0:
+            for i in range(n):
+                if lens[i] > 1.4 * med or lens[i] < 0.6 * med:
+                    sh = 0.5 * (np.array(filled[i]["l_shoulder"][:2])
+                                + np.array(filled[i]["r_shoulder"][:2]))
+                    hip = 0.5 * (np.array(filled[i]["l_hip"][:2])
+                                 + np.array(filled[i]["r_hip"][:2]))
+                    target = min(max(lens[i], 0.6 * med), 1.4 * med)
+                    if lens[i] > 1e-6:
+                        delta = (sh + (hip - sh) * (target / lens[i])) - hip
+                        for k in ("l_hip", "r_hip"):
+                            b = np.array(filled[i][k][:2]) + delta
+                            filled[i][k] = [float(b[0]), float(b[1]),
+                                            filled[i][k][2]]
     # Velocity clamp: a landmark cannot teleport faster than a
     # body-scaled step per frame. Sustained fast motion (wrist in a
     # shot) gets a generous cap; torso keys are slow by anatomy.
