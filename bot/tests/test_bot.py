@@ -1276,6 +1276,6 @@ class CommandConsistencyTest(unittest.TestCase):
     def test_new_commands_registered(self):
         import register_commands
         names = [c["name"] for c in register_commands.COMMANDS]
-        for n in ("goal", "drill", "streak"):
+        for n in ("goal", "drill", "streak", "report", "checklist"):
             self.assertIn(n, names)
         self.assertEqual(len(names), len(set(names)))

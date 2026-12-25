@@ -862,3 +862,26 @@ test("goal/drill/streak survive malformed history", async () => {
     JSON.stringify(await resp.json());
   }
 });
+
+test("report summarizes 7/28 days, own only", async () => {
+  const now = new Date();
+  const iso = d => new Date(now - d*86400_000).toISOString();
+  const lines = __test.reportLines([
+    { technique: "crossover", overall: 80, ts: iso(1), axes: { stance: 90, vision: 60 } },
+    { technique: "crossover", overall: 60, ts: iso(20), axes: { stance: 70, vision: 50 } },
+    { technique: "crossover", overall: 99, ts: iso(40) },
+    null, { overall: "bad", ts: iso(1) },
+  ], now).join("\n");
+  assert.match(lines, /直近7日: \*\*1本\*\* 平均80点/);
+  assert.match(lines, /直近28日: \*\*2本\*\* 平均70点/);
+  assert.match(lines, /弱点: \*\*視野\*\*/);
+});
+
+test("checklist by genre with fallback", async () => {
+  const mk = genre => ({ member: { user: { id: "u1" } },
+    data: { name: "checklist", options: genre ? [{ name: "genre", value: genre }] : [] } });
+  const shoot = JSON.stringify(await (await __test.handleChecklist(ENV, mk("shooting"))).json());
+  assert.match(shoot, /真横から/);
+  const bad = JSON.stringify(await (await __test.handleChecklist(ENV, mk("nope"))).json());
+  assert.match(bad, /撮影チェック（自動）/);
+});
