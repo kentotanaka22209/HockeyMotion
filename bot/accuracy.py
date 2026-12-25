@@ -242,7 +242,12 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
     _BONES=[("l_shoulder","l_elbow"),("r_shoulder","r_elbow"),
             ("l_elbow","l_wrist"),("r_elbow","r_wrist"),
             ("l_hip","l_knee"),("r_hip","r_knee"),
-            ("l_knee","l_ankle"),("r_knee","r_ankle")]
+            ("l_knee","l_ankle"),("r_knee","r_ankle"),
+            # Foot segments (ankle-heel, ankle-toe): skate boot is
+            # rigid, so a stretched foot is a blade/ice snap. This
+            # matters for edge/stride metrics anchored on the foot.
+            ("l_ankle","l_heel"),("r_ankle","r_heel"),
+            ("l_ankle","l_foot"),("r_ankle","r_foot")]
     for parent,child in _BONES:
         if parent not in pose_keys or child not in pose_keys or n<5:
             continue
