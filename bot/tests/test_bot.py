@@ -1676,3 +1676,27 @@ class RedactTelegramNotionLinearTest(unittest.TestCase):
         out=security.redact("123456789:AA"+"a"*32+" secret_"+"b"*24+" lin_api_"+"c"*24)
         for frag in ("AAaaa","secret_","lin_api"):
             self.assertNotIn(frag,out)
+
+
+class TorsoLengthTest(unittest.TestCase):
+    def test_both_hips_snap_pulled_back(self):
+        import accuracy, math
+        keys=["l_shoulder","r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(15):
+            y=300.0 if i!=7 else 650.0  # both hips snap down together
+            raw.append({"l_shoulder":[90.0,100.0,0.95],"r_shoulder":[190.0,100.0,0.95],
+                        "l_hip":[95.0,y,0.95],"r_hip":[185.0,y,0.95]})
+        out=accuracy.refine_poses(raw,keys,30.0)
+        hip_y=0.5*(out[7]["l_hip"][1]+out[7]["r_hip"][1])
+        self.assertLess(hip_y,430)  # boundary 100+1.4*200=380, smoothing slack
+        self.assertAlmostEqual(out[7]["r_hip"][0]-out[7]["l_hip"][0],90,delta=15)
+
+
+class RedactOAuthSupabaseTest(unittest.TestCase):
+    def test_redact(self):
+        import security
+        out=security.redact("GOCSPX-"+"a"*24+" ya29."+"b"*24+" sbp_"+"c"*24
+                            +" dop_v1_"+"d"*24+" EAACEdEose0cBA"+"e"*24)
+        for frag in ("GOCSPX","ya29","sbp_","dop_v1","EAACEdEose0cBA"):
+            self.assertNotIn(frag,out)

@@ -1266,3 +1266,23 @@ test("axisgapLines gap trend", () => {
     axes:{stance:40+i*5,vision:80}}));
   assert.match(__test.axisgapLines(rows).join("\n"),/軸ギャップ/);
 });
+
+test("depthLines session position buckets", () => {
+  const rows=[50,60,70,80,55,65].map((o,i)=>({ts:`2026-12-0${1+Math.floor(i/4)}T0${3+i%4}:00:00Z`,overall:o}));
+  const out=__test.depthLines(rows).join("\n");
+  assert.match(out,/1本目/); assert.match(out,/4本目以降/);
+});
+
+test("weekendLines weekday vs weekend", () => {
+  // 2026-12-05 Sat / 12-06 Sun / 12-07 Mon / 12-08 Tue (JST, +9h from 03Z)
+  const rows=[{ts:"2026-12-05T03:00:00Z",overall:90},{ts:"2026-12-06T03:00:00Z",overall:80},
+    {ts:"2026-12-07T03:00:00Z",overall:60},{ts:"2026-12-08T03:00:00Z",overall:50}];
+  assert.match(__test.weekendLines(rows).join("\n"),/週末の方が調子いい/);
+});
+
+test("ceilingLines top3 vs median", () => {
+  const rows=[50,52,54,56,90,92,94].map(o=>({overall:o}));
+  const out=__test.ceilingLines(rows).join("\n");
+  assert.match(out,/天井（上位3本平均）: \*\*92\.0点\*\*/);
+  assert.match(out,/波が大きい/);
+});
