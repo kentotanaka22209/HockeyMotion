@@ -1,0 +1,46 @@
+name: Bot Tests
+
+# Smoke tests on push: Worker component/signature mock tests (node) and
+# lightweight pipeline/run_job unit tests (python, no MediaPipe inference).
+
+on:
+  push:
+    paths:
+      - "bot/**"
+      - "worker/**"
+      - ".github/workflows/test.yml"
+  pull_request:
+    paths:
+      - "bot/**"
+      - "worker/**"
+      - ".github/workflows/test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Worker syntax + mock tests
+        run: |
+          node --check worker/index.js
+          node --test bot/tests/worker.test.mjs
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install light Python deps (no MediaPipe)
+        run: pip install "numpy>=1.26" "opencv-python-headless>=4.8" "requests>=2.31"
+
+      - name: Python unit tests
+        run: python -m unittest discover -s bot/tests -v
