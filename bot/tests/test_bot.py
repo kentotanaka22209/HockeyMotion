@@ -766,6 +766,20 @@ class AccuracyTest(unittest.TestCase):
         self.assertNotEqual(refined[0]["r_wrist"][:2],
                             refined[5]["r_wrist"][:2])
 
+    def test_velocity_clamp_limits_teleport(self):
+        import accuracy
+        import pipeline
+        poses = self._synth()
+        # Sustained teleport of torso key (identity swap): steps in
+        # refined output must stay body-scaled, not jump 600px.
+        for i in range(60, len(poses)):
+            poses[i]["nose"] = [poses[i]["nose"][0] + 600,
+                                poses[i]["nose"][1], 0.95]
+        refined = accuracy.refine_poses(poses, pipeline.B.POSE_KEYS, 30.0)
+        steps = [abs(refined[i+1]["nose"][0] - refined[i]["nose"][0])
+                 for i in range(len(refined)-1)]
+        self.assertLess(max(steps), 120)
+
     def test_shooting_metrics_and_text(self):
         import numpy as np
         import accuracy
@@ -1014,6 +1028,12 @@ class DownloadCapTest(unittest.TestCase):
         self.assertNotIn("secret123", out)
         self.assertNotIn("token=abc", out)
 
+    def test_redact_jwt_and_sk_key(self):
+        import security
+        jwt = "eyJ" + "a"*20 + "." + "b"*20 + "." + "c"*20
+        out = security.redact(f"auth {jwt} key sk-" + "d"*30)
+        self.assertNotIn("eyJ", out)
+        self.assertNotIn("sk-", out)
 
 class ReliabilityGradeTest(unittest.TestCase):
     def test_grades(self):

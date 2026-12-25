@@ -1052,3 +1052,25 @@ test("export CSV sanitizes tags and caps rows", () => {
   assert.match(text,/date,technique,overall/);
   assert.match(__test.exportLines([]).join("\n"),/まだありません/);
 });
+
+test("sessions/peak/volume/recovery from own history", () => {
+  const now=new Date("2026-12-26T03:00:00Z");
+  const rows=[
+    {overall:80,ts:"2026-12-25T01:00:00Z",technique:"crossover"},
+    {overall:90,ts:"2026-12-25T02:00:00Z",technique:"wrist_shot"},
+    {overall:70,ts:"2026-12-20T01:00:00Z",technique:"crossover"}];
+  assert.match(__test.sessionLines(rows).join("\n"),/2026-12-25\*\* 2本 平均85\.0点/);
+  assert.match(__test.peakLines(rows).join("\n"),/最高の1本: \*\*90点\*\*/);
+  assert.match(__test.volumeLines(rows,now).join("\n"),/直近4週/);
+  assert.match(__test.recoveryLines(rows,now).join("\n"),/最終記録: \*\*2026-12-25\*\*（1日前）/);
+  for(const f of [__test.sessionLines,__test.peakLines,__test.volumeLines,__test.recoveryLines])
+    assert.match(f([],now).join("\n"),/まだありません/);
+});
+
+test("distribution histogram and median", () => {
+  const rows=[55,65,75,85,95].map(overall=>({overall,ts:"2026-12-25T01:00:00Z"}));
+  const text=__test.distributionLines(rows).join("\n");
+  assert.match(text,/中央値\*\*75点\*\*/);
+  assert.match(text,/90点台 █ 1本/);
+  assert.match(__test.distributionLines([]).join("\n"),/まだありません/);
+});
