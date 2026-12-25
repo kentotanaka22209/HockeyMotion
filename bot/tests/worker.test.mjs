@@ -963,3 +963,39 @@ test("validEntries rejects out-of-range scores; find tolerates bad tags", () => 
     [{overall:50}]);
   assert.doesNotThrow(()=>__test.entryHaystack({technique:"crossover",tags:"bad",axes:null}));
 });
+
+test("forecast regression predicts rise and goal days", () => {
+  const mk=(d,score)=>({technique:"stickhandling",overall:score,ts:new Date(Date.UTC(2026,11,1+d)).toISOString(),axes:{}});
+  const rows=[mk(0,60),mk(7,65),mk(14,70),mk(21,75)];
+  const text=__test.forecastLines(rows,85,new Date(Date.UTC(2026,11,22))).join("\n");
+  assert.match(text,/上昇中/); assert.match(text,/目標85点まで/);
+  assert.match(__test.forecastLines(rows.slice(0,2)).join("\n"),/4本以上/);
+  const flat=[mk(0,70),mk(7,70),mk(14,69),mk(21,70)];
+  assert.match(__test.forecastLines(flat,90,new Date(Date.UTC(2026,11,22))).join("\n"),/届きません/);
+});
+
+test("axis profile bars and weak/strong", () => {
+  const rows=[{technique:"stickhandling",overall:80,ts:"2026-12-01T00:00:00Z",axes:{stance:90,vision:50,tempo_release:70}},
+              {technique:"wrist_shot",overall:82,ts:"2026-12-02T00:00:00Z",axes:{stance:80,vision:60,tempo_release:999}}];
+  const text=__test.axisLines(rows).join("\n");
+  assert.match(text,/姿勢・膝/); assert.match(text,/伸ばしどころ: \*\*視野/);
+  assert.doesNotMatch(text,/999/);
+  assert.match(__test.axisLines([]).join("\n"),/まだありません/);
+});
+
+test("parseOptions/modalValues reject prototype pollution keys", () => {
+  const { opts } = __test.parseOptions({data:{options:[
+    {name:"__proto__",value:{polluted:1}},{name:"drill",value:"auto"}]}});
+  assert.equal(opts.drill,"auto"); assert.equal({}.polluted,undefined);
+  const vals=__test.modalValues({data:{components:[{components:[
+    {custom_id:"__proto__",value:"x"},{custom_id:"title",value:"ok"}]}]}});
+  assert.equal(vals.title,"ok"); assert.equal({}.polluted,undefined);
+});
+
+test("plan rotates neglected techniques with rest day", () => {
+  const rows=[{technique:"stickhandling",overall:80,ts:"2026-12-20T00:00:00Z",axes:{vision:40,stance:90}}];
+  const text=__test.planLines(rows,new Date(Date.UTC(2026,11,26))).join("\n");
+  assert.match(text,/テーマ軸: \*\*視野/); assert.match(text,/休養/);
+  assert.match(text,/フォワードストライド/); // unseen first
+  assert.equal(text.split("\n").filter(l=>l.includes("🎬")).length,6);
+});

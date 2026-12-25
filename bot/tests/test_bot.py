@@ -1335,3 +1335,34 @@ class CommandSurfaceConsistencyTest(unittest.TestCase):
             text=(root/rel).read_text(encoding="utf-8")
             self.assertIn("next",text,rel)
             self.assertIn("consistency",text,rel)
+
+
+class DtwBandTest(unittest.TestCase):
+    def _doc(self, xs):
+        import pipeline
+        keys = pipeline._FEATURE_KEYS + ["l_elbow", "r_elbow"]
+        frames = []
+        for x in xs:
+            pn = {k: [0.0, 0.0] for k in keys}
+            pn["l_hip"] = [-0.1, 0.0]; pn["r_hip"] = [0.1, 0.0]
+            pn["l_shoulder"] = [-0.1, -1.0]; pn["r_shoulder"] = [0.1, -1.0]
+            pn["l_wrist"] = [x, -0.5]; pn["r_wrist"] = [x, -0.5]
+            frames.append({"pose_norm": pn})
+        return {"frames": frames}
+
+    def test_identical_sequences_zero_distance(self):
+        import pipeline
+        doc = self._doc([i / 10 for i in range(20)])
+        amap, dist = pipeline.dtw_align(doc, doc)
+        self.assertAlmostEqual(dist, 0.0, places=6)
+        self.assertEqual(len(amap), 20)
+
+    def test_band_blocks_pathological_warp(self):
+        # Mine holds start pose 90% then jumps; pro moves steadily.
+        # Banded DTW must not map early mine frames to late pro frames.
+        import pipeline
+        mine = self._doc([0.0] * 18 + [1.8, 1.9])
+        pro = self._doc([i / 10 for i in range(20)])
+        amap, dist = pipeline.dtw_align(mine, pro)
+        self.assertLessEqual(amap[0], 6)  # within 25% band + slack
+        self.assertTrue(all(b >= a for a, b in zip(amap, amap[1:])))
