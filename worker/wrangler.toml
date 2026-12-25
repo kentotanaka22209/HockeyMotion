@@ -8,7 +8,7 @@ compatibility_date = "2025-01-01"
 [vars]
 # Discord Developer Portal > your app > General Information > Public Key
 # (public value, safe to commit once filled in)
-DISCORD_PUBLIC_KEY = ""
+DISCORD_PUBLIC_KEY = "6d690576589666aeb0b1113fcc74a06b2ed4452c4a591bf1efedf3ddd615cec3"
 GH_REPO = "kentotanaka22209/HockeyMotion"
 GH_WORKFLOW = "analyze.yml"
 GH_REF = "main"
