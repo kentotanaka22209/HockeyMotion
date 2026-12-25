@@ -114,6 +114,7 @@ async function dispatchWorkflow(env, interaction) {
     start: opts.start != null ? String(opts.start) : "",
     end: opts.end != null ? String(opts.end) : "",
     focus: opts.focus ?? "",
+    hand: opts.hand ?? "",
     channel_id: interaction.channel_id ?? "",
     guild_id: interaction.guild_id ?? "",
     application_id: interaction.application_id ?? "",
@@ -433,10 +434,18 @@ async function handleMystats(env, interaction) {
   try { entries = (await fetchHistory(env)).entries ?? []; } catch { /* none */ }
   const mine = entries.filter(e => e.user_id === uid)
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  const quizMine = (await fetchQuizScores(env))
+    .filter(e => e.user_id === uid);
+  const quizLine = quizMine.length
+    ? `🧠 クイズ: ${quizMine.length}問・正解` +
+      `${quizMine.filter(e => e.correct).length}問（正答率 ` +
+      `${Math.round(quizMine.filter(e => e.correct).length / quizMine.length * 100)}%）`
+    : null;
   if (!mine.length) {
     return embedReply("📊 マイスタッツ",
       "まだあなたの解析記録がありません。`/analyze` に動画を投げてみてください。" +
-      "（記録は解析した本人に紐付きます）", COLOR_AMBER, true);
+      "（記録は解析した本人に紐付きます）" +
+      (quizLine ? `\n\n${quizLine}` : ""), COLOR_AMBER, true);
   }
   const lines = [`解析数: **${mine.length}本**`];
   for (const tech of Object.keys(TECH_LABELS)) {
@@ -451,9 +460,34 @@ async function handleMystats(env, interaction) {
     recent.map(e => e.overall).join(" → "));
   const last = mine[mine.length - 1];
   lines.push(`最新: ${TECH_LABELS[last.technique] ?? last.technique} ${last.overall}点 (${String(last.ts).slice(0, 10)})`);
+  if (quizLine) lines.push("", quizLine);
   return embedReply("📊 マイスタッツ", lines.join("\n"), COLOR_GREEN, true);
 }
 
+const QUIZ_SCORES_PATH = "bot/data/quiz_scores.json";
+async function fetchQuizScores(env) {
+  try { return (await fetchRepoJson(env, QUIZ_SCORES_PATH)).entries ?? []; }
+  catch { return []; }
+}
+// Record the answer via Actions (quiz.yml appends quiz_scores.json and
+// commits it back under the discord-data-write concurrency group, so
+// it never races history/manifest writes). Fire-and-forget: a failed
+// dispatch only loses this one record, the answer reply still shows.
+async function dispatchQuizScore(env, interaction, quizId, correct) {
+  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
+  const resp = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/quiz.yml/dispatches`,
+    { method: "POST",
+      headers: { authorization: `Bearer ${env.GH_TOKEN}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "hockeymotion-discord-worker",
+        "content-type": "application/json" },
+      body: JSON.stringify({ ref: env.GH_REF || "main", inputs: {
+        user_id: userId(interaction), quiz_id: quizId,
+        correct: correct ? "true" : "false" } }) });
+  if (!resp.ok) logEvent("quiz_score_dispatch_failed", { status: resp.status });
+}
 async function fetchQuiz(env) {
   return (await fetchRepoJson(env, "bot/quiz.json")).questions ?? [];
 }
@@ -475,7 +509,7 @@ async function handleQuiz(env, interaction) {
       button(`quiz:ans:${q.id}:${i}`, "ABCD"[i], 2)))],
   }});
 }
-async function answerQuiz(env, interaction) {
+async function answerQuiz(env, interaction, ctx) {
   const [, , qid, idxRaw] = String(interaction.data.custom_id).split(":");
   const idx = Number(idxRaw);
   let q = null;
@@ -483,6 +517,7 @@ async function answerQuiz(env, interaction) {
   if (!q) return ephemeral("問題が見つかりませんでした。`/quiz` で新しい問題をどうぞ。");
   const correct = idx === q.answer;
   logEvent("quiz_answered", { user_id: userId(interaction), quiz_id: qid, correct });
+  if (ctx?.waitUntil) ctx.waitUntil(dispatchQuizScore(env, interaction, qid, correct));
   return jsonResponse({ type: 7, data: {
     embeds: [{ title: correct ? "⭕ 正解！" : "❌ 不正解",
       color: correct ? COLOR_GREEN : COLOR_AMBER,
@@ -656,6 +691,7 @@ async function dispatchMirror(env, interaction) {
     start: src.start ?? "", end: src.end ?? "",
     focus: src.focus ?? "center",
     mirror: src.mirror ? "" : "true",  // toggle: mirror of mirror = original
+    hand: src.hand ?? "",
     channel_id: interaction.channel_id ?? "",
     guild_id: interaction.guild_id ?? "",
     application_id: interaction.application_id ?? "",
@@ -775,7 +811,7 @@ function handleComponent(env, interaction, ctx) {
   if (id === "help:pro") return handlePro(env, interaction, true);
   if (id === "help:pb") return handlePb(env, interaction, true);
   if (id === "help:quiz") return handleQuiz(env, interaction);
-  if (id.startsWith("quiz:ans:")) return answerQuiz(env, interaction);
+  if (id.startsWith("quiz:ans:")) return answerQuiz(env, interaction, ctx);
   if (id.startsWith("result:graph:")) {
     return (async () => await checkResultOwner(env, interaction) ??
       deferredWork(ctx, interaction,
