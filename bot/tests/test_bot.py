@@ -1564,3 +1564,21 @@ class ConfidenceSpikeTest(unittest.TestCase):
         out=accuracy.refine_poses(raw,keys,30)
         self.assertLess(abs(out[15]["l_wrist"][0]-115),10)
 
+
+class TorsoWidthTest(unittest.TestCase):
+    def test_shoulder_swap_width_clamped(self):
+        from bot import accuracy
+        keys=["l_shoulder","r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(30):
+            raw.append({"l_shoulder":[90.0,100.0,0.95],
+                        "r_shoulder":[190.0,100.0,0.95],
+                        "l_hip":[95.0,300.0,0.95],
+                        "r_hip":[185.0,300.0,0.95]})
+        # sustained-ish widening frames (swap snap) at 14-16
+        for i in (14,15,16):
+            raw[i]["l_shoulder"]=[10.0,100.0,0.95]
+            raw[i]["r_shoulder"]=[270.0,100.0,0.95]
+        out=accuracy.refine_poses(raw,keys,30)
+        w=abs(out[15]["r_shoulder"][0]-out[15]["l_shoulder"][0])
+        self.assertLess(w,160)  # 260 -> clamped toward 1.45*100=145

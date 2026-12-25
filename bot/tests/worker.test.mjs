@@ -1149,3 +1149,28 @@ test("recent latest with same-technique delta", () => {
   assert.ok(text.indexOf("85点")<text.indexOf("70点"));
   assert.match(__test.recentLines([]).join("\n"),/まだありません/);
 });
+
+test("climbLines lists PB updates only", () => {
+  const rows=[{ts:"2026-12-01T03:00:00Z",technique:"crossover",overall:60},
+    {ts:"2026-12-02T03:00:00Z",technique:"crossover",overall:55},
+    {ts:"2026-12-03T03:00:00Z",technique:"wrist_shot",overall:72}];
+  const text=__test.climbLines(rows).join("\n");
+  assert.match(text,/更新 \*\*2回\*\*/); assert.match(text,/72点/); assert.doesNotMatch(text,/55点/);
+  assert.match(__test.climbLines([]).join("\n"),/まだありません/);
+});
+
+test("dormantLines puts never-filmed first", () => {
+  const now=Date.parse("2026-12-26T03:00:00Z");
+  const rows=[{ts:"2026-12-25T03:00:00Z",technique:"crossover",overall:70}];
+  const lines=__test.dormantLines(rows,now);
+  assert.match(lines[0],/まだ未撮影/);
+  assert.match(lines.join("\n"),/クロスオーバー.*1日前/);
+});
+
+test("synergyLines finds correlated axis", () => {
+  const rows=Array.from({length:8},(_,i)=>({ts:"2026-12-01T03:00:00Z",technique:"crossover",
+    overall:50+i*5,axes:{stance:50+i*5,vision:70}}));
+  const text=__test.synergyLines(rows).join("\n");
+  assert.match(text,/r=1\.00/);
+  assert.match(__test.synergyLines([]).join("\n"),/少ない/);
+});
