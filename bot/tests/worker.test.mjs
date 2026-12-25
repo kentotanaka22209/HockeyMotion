@@ -101,7 +101,9 @@ test("genre select is remembered and auto-applied to /analyze", async () => {
   const data = await body(resp);
   assert.match(data.data.content, /スケート\+ハンドリング/);
   assert.match(data.data.content, /覚えました/);
-  assert.match(data.data.content, /動画を添付するだけ/);
+  assert.match(data.data.content, /自分専用チャンネル/);
+  assert.equal(data.data.components[0].components[0].custom_id,
+    "panel:private"); // old shared panel select guides to private
   // drill omitted -> cached genre, consumed one-shot
   const inter = { channel_id: "chan1", member: { user: { id: "genre-user" } },
                   data: { name: "analyze", options: [] } };
@@ -152,6 +154,10 @@ test("help is ephemeral with buttons", async () => {
   assert.equal(data.data.flags, 64);
   const ids = data.data.components[0].components.map(c => c.custom_id);
   assert.deepEqual(ids, ["panel:private", "help:pro", "help:pb", "help:quiz"]);
+  const desc = data.data.embeds[0].description;
+  assert.match(desc, /3ステップ/);
+  assert.match(desc, /必須は動画だけ/);
+  assert.match(desc, /受付専用/);
 });
 
 test("mystats aggregates only own entries", async () => {
@@ -537,15 +543,17 @@ test("resolveDrill: explicit drill > panel cache > channel default > auto", () =
 
 test("channel gate guides commands to their channel", async () => {
   mockFetch(() => ({}));
-  // /analyze in match-iq -> guided to form-inbox (link included)
-  const guided = await body(await __test.checkChannelGate(ENV,
-    cmdIn("analyze", MATCH)));
-  assert.equal(guided.data.flags, 64);
-  assert.match(guided.data.content, new RegExp(`<#${FORM}>`));
-  assert.match(guided.data.content, /プライベート解析/);
-  // right places pass
-  assert.equal(await __test.checkChannelGate(ENV, cmdIn("analyze", FORM)), null);
-  assert.equal(await __test.checkChannelGate(ENV, cmdIn("analyze", HOME)), null);
+  // /analyze in shared channels (incl. reception form-inbox/home) is
+  // refused ephemerally with a private-creation button (anti-spam)
+  for (const ch of [MATCH, FORM, HOME, GROWTH]) {
+    const guided = await body(await __test.checkChannelGate(ENV,
+      cmdIn("analyze", ch)));
+    assert.equal(guided.data.flags, 64);
+    assert.match(guided.data.content, /自分専用チャンネル/);
+    assert.match(guided.data.content, /必須は動画だけ/);
+    assert.equal(guided.data.components[0].components[0].custom_id,
+      "panel:private");
+  }
   assert.equal(await __test.checkChannelGate(ENV, cmdIn("iq", MATCH)), null);
   assert.equal(await __test.checkChannelGate(ENV, cmdIn("match", MATCH)), null);
   assert.equal(await __test.checkChannelGate(ENV, cmdIn("pb", GROWTH)), null);
@@ -577,7 +585,11 @@ test("channel gate: private channels and their threads pass, others guided", asy
   assert.equal(await __test.checkChannelGate(ENV, cmdIn("analyze", "thr1")), null);
   const guided = await body(await __test.checkChannelGate(ENV,
     cmdIn("analyze", "chat1")));
-  assert.match(guided.data.content, /このチャンネルでは使えません/);
+  assert.match(guided.data.content, /自分専用チャンネル/);
+  assert.equal(guided.data.components[0].components[0].custom_id,
+    "panel:private");
+  // genre select placeholder is private-channel wording
+  assert.match(__test.genreSelect().components[0].placeholder, /任意/);
   // lookup failure fails open
   mockFetch(() => ({ ok: false, status: 500, text: "err" }));
   assert.equal(await __test.checkChannelGate(ENV, cmdIn("analyze", "unknown9")), null);

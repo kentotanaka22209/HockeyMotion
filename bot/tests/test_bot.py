@@ -875,10 +875,43 @@ class ProSelectionUxTest(unittest.TestCase):
              "pro_label": "自前プロ", "pro_available": True})
         self.assertIn("比較対象 自前プロ", memo)
 
-    def test_panel_genre_wording(self):
+    def test_panels_per_channel_no_genre_select_on_shared(self):
         import post_panels
-        select = post_panels.PANEL["components"][0]["components"][0]
-        self.assertIn("動画添付だけ", select["placeholder"])
-        desc = post_panels.PANEL["embeds"][0]["description"]
-        self.assertIn("15分保持", desc)
-        self.assertIn("pro_mode", desc)
+        # reception panels: private button only, no genre select
+        # (select lives inside the private channel)
+        for kind in ("home", "form_inbox"):
+            panel = post_panels.PANELS[kind]
+            comps = [c for row in panel["components"]
+                     for c in row["components"]]
+            self.assertEqual([c["custom_id"] for c in comps
+                              if c["type"] == 2][0], "panel:private")
+            self.assertFalse(any(c["type"] == 3 for c in comps), kind)
+            desc = panel["embeds"][0]["description"]
+            self.assertIn("必須は動画だけ", desc)
+        self.assertIn("受付専用",
+                      post_panels.PANELS["form_inbox"]["embeds"][0]
+                      ["description"])
+        # other channels get their own guidance
+        self.assertIn("/iq", post_panels.PANELS["match_iq"]["embeds"][0]
+                      ["description"])
+        self.assertIn("/mystats",
+                      post_panels.PANELS["growth_log"]["embeds"][0]
+                      ["description"])
+        self.assertIn("/admin", post_panels.PANELS["admin"]["embeds"][0]
+                      ["description"])
+        self.assertIs(post_panels.PANEL, post_panels.PANELS["form_inbox"])
+
+    def test_analyze_descriptions_beginner_friendly(self):
+        import register_commands
+        analyze = next(c for c in register_commands.COMMANDS
+                       if c["name"] == "analyze")
+        self.assertIn("必須は動画だけ", analyze["description"])
+        opts = {o["name"]: o for o in analyze["options"]}
+        self.assertIn("【必須】", opts["video"]["description"])
+        for name in ("drill", "pro_mode", "pro_template", "pro_video",
+                     "start", "end", "focus", "hand"):
+            self.assertIn("【任意】", opts[name]["description"], name)
+        for cmd in register_commands.COMMANDS:
+            self.assertLessEqual(len(cmd["description"]), 100)
+            for o in cmd.get("options", []):
+                self.assertLessEqual(len(o["description"]), 100)
