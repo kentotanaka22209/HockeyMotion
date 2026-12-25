@@ -18,6 +18,11 @@
 //   MAINTENANCE_MESSAGE (var)    if set, new analyses are refused with
 //                                this message (admin exempt); unset/empty
 //                                = normal operation. See wrangler.toml.
+//   FORM_INBOX_CHANNEL_ID / MATCH_IQ_CHANNEL_ID / GROWTH_LOG_CHANNEL_ID /
+//   ADMIN_PANEL_CHANNEL_ID / HOME_CHANNEL_ID (vars, defaults below)
+//                                channel-role map for command routing
+//   CHANNEL_GENRE_MAP   (var)    optional JSON {"<channelId>":"skate"}
+//                                default genre per channel
 
 const INTERACTION_PING = 1;
 const INTERACTION_COMMAND = 2;
@@ -100,17 +105,28 @@ function parseOptions(interaction) {
     opts[opt.name] = opt.value;
   }
   const attachments = interaction.data?.resolved?.attachments ?? {};
-  let video = null;
-  if (opts.video && attachments[opts.video]) {
-    const a = attachments[opts.video];
-    video = { url: a.url, filename: a.filename ?? "video.mp4",
-      content_type: a.content_type ?? "", size: a.size ?? 0 };
-  }
-  return { opts, video };
+  const attachment = (id) => {
+    const a = id && attachments[id];
+    return a ? { url: a.url, filename: a.filename ?? "video.mp4",
+      content_type: a.content_type ?? "", size: a.size ?? 0 } : null;
+  };
+  return { opts, video: attachment(opts.video),
+           proVideo: attachment(opts.pro_video) };
 }
 
-async function dispatchWorkflow(env, interaction) {
-  const { opts, video } = parseOptions(interaction);
+// Comparison-target (pro) selection from /analyze options. Explicit
+// pro_mode wins; otherwise an attached pro_video means custom and a
+// chosen pro_template means template; default is auto (technique
+// default template, the previous behavior).
+function resolveProSelection(opts, proVideo) {
+  const mode = opts.pro_mode ||
+    (proVideo ? "custom" : opts.pro_template ? "template" : "auto");
+  return { mode, template: opts.pro_template ?? "" };
+}
+
+async function dispatchWorkflow(env, interaction, overrides = {}) {
+  const { opts, video, proVideo } = parseOptions(interaction);
+  const pro = resolveProSelection(opts, proVideo);
   const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
   const workflow = env.GH_WORKFLOW || "analyze.yml";
   const inputs = {
@@ -118,7 +134,11 @@ async function dispatchWorkflow(env, interaction) {
     video_url: video?.url ?? "",
     filename: video?.filename ?? "",
     youtube_url: opts.youtube_url ?? "",
-    drill: opts.drill ?? "",
+    drill: overrides.drill ?? opts.drill ?? "",
+    pro_mode: pro.mode,
+    pro_template: pro.template,
+    pro_video_url: proVideo?.url ?? "",
+    pro_filename: proVideo?.filename ?? "",
     start: opts.start != null ? String(opts.start) : "",
     end: opts.end != null ? String(opts.end) : "",
     focus: opts.focus ?? "",
@@ -194,7 +214,7 @@ function actionRow(...buttons) { return { type: 1, components: buttons }; }
 function genreSelect() {
   return { type: 1, components: [{
     type: 3, custom_id: "panel:genre",
-    placeholder: "ジャンルを選ぶ（解析精度UP）",
+    placeholder: "ジャンルを選ぶ（選んだら/analyzeで動画添付だけ）",
     options: [
       { label: "⛸️ スケート", value: "skate" },
       { label: "🏒 ハンドリング", value: "handling" },
@@ -241,6 +261,130 @@ function deferredWork(ctx, interaction, work) {
       { content: `❌ 失敗しました: ${String(e.message || e).slice(0, 300)}` }); }
   })());
   return deferredEphemeral();
+}
+
+// Genre preference from the panel select (best effort: in-memory per
+// isolate, 15 min). Selecting a genre used to only print guidance and
+// the user still had to repeat it as /analyze drill; now the choice is
+// kept and auto-applied when drill is omitted (explicit drill wins,
+// then this cache, then the channel default, then auto-classify).
+const GENRE_CACHE_MS = 15 * 60_000;
+const genreCache = new Map(); // userId -> {genre, expires}
+function setGenrePreference(uid, genre, now = Date.now()) {
+  genreCache.set(uid, { genre, expires: now + GENRE_CACHE_MS });
+  if (genreCache.size > 1000) {
+    for (const [k, v] of genreCache)
+      if (v.expires <= now) genreCache.delete(k);
+  }
+}
+function channelGenreDefault(env, channelId) {
+  try {
+    const map = JSON.parse(env.CHANNEL_GENRE_MAP || "{}");
+    const genre = map[String(channelId)];
+    return GENRE_LABELS[genre] ? genre : null;
+  } catch { return null; }
+}
+function resolveDrill(env, interaction, now = Date.now()) {
+  const { opts } = parseOptions(interaction);
+  if (opts.drill) return { drill: opts.drill, source: "option" };
+  const uid = userId(interaction);
+  const cached = genreCache.get(uid);
+  if (cached && cached.expires > now) {
+    genreCache.delete(uid); // one-shot: consumed by this /analyze
+    return { drill: cached.genre, source: "panel" };
+  }
+  if (cached) genreCache.delete(uid);
+  const channelDefault = channelGenreDefault(env, interaction.channel_id);
+  if (channelDefault) return { drill: channelDefault, source: "channel" };
+  return { drill: "", source: "auto" };
+}
+
+// Channel roles: each command belongs somewhere, so channels mean
+// something. Known channels are checked by id; unknown channels are
+// looked up once via the Discord API (private analysis channels and
+// threads of allowed channels pass, anything else is guided to the
+// right channel). Lookup failure / no token fails open so a config
+// mistake never locks everyone out. Admin is exempt.
+const DEFAULT_CHANNEL_IDS = {
+  form_inbox: "1585889365706547200",   // 🎯-form-inbox
+  match_iq: "1585889368088911916",     // 🧠-match-iq
+  growth_log: "1585889371859722421",   // 📈-growth-log
+  admin_panel: "1585976720077361173",  // 🛠️-admin-panel
+  home: "1585967197094805616",         // 📌-はじめに (panel lives here)
+};
+const CHANNEL_ENV_KEYS = {
+  form_inbox: "FORM_INBOX_CHANNEL_ID", match_iq: "MATCH_IQ_CHANNEL_ID",
+  growth_log: "GROWTH_LOG_CHANNEL_ID",
+  admin_panel: "ADMIN_PANEL_CHANNEL_ID", home: "HOME_CHANNEL_ID",
+};
+const CHANNEL_LABELS = { form_inbox: "🎯-form-inbox", match_iq: "🧠-match-iq",
+  growth_log: "📈-growth-log", admin_panel: "🛠️-admin-panel",
+  home: "📌-はじめに", private: "🔒プライベート解析" };
+const COMMAND_CHANNELS = {
+  analyze: ["form_inbox", "home", "private"],
+  iq: ["match_iq", "private"],
+  match: ["match_iq", "private"],
+  pb: ["growth_log", "home", "private"],
+  leaderboard: ["growth_log", "home", "private"],
+  mystats: ["growth_log", "home", "private"],
+  admin: ["admin_panel"],
+  // help / pro / quiz: ephemeral learning tools, allowed anywhere.
+};
+function channelIds(env) {
+  const out = {};
+  for (const [kind, fallback] of Object.entries(DEFAULT_CHANNEL_IDS))
+    out[kind] = String(env[CHANNEL_ENV_KEYS[kind]] || fallback);
+  return out;
+}
+function channelKind(env, channelId) {
+  for (const [kind, id] of Object.entries(channelIds(env)))
+    if (id === String(channelId)) return kind;
+  return null;
+}
+const channelKindCache = new Map(); // channelId -> {kind, expires}
+async function lookupChannelKind(env, channelId, depth = 0) {
+  const known = channelKind(env, channelId);
+  if (known) return known;
+  const cached = channelKindCache.get(String(channelId));
+  if (cached && cached.expires > Date.now()) return cached.kind;
+  if (!env.DISCORD_TOKEN) return null;
+  let kind = null;
+  try {
+    const ch = await discordApi(env, "GET", `/channels/${channelId}`);
+    if (ch.parent_id && String(ch.parent_id) ===
+        String(env.PRIVATE_CATEGORY_ID || "") ||
+        String(ch.name || "").startsWith("private-")) {
+      kind = "private";
+    } else if ((ch.type === 11 || ch.type === 12) && ch.parent_id &&
+               depth < 2) {
+      // Thread: inherits the parent channel's role (result threads
+      // live under form-inbox / private channels).
+      kind = await lookupChannelKind(env, ch.parent_id, depth + 1);
+    } else {
+      kind = "other";
+    }
+  } catch { kind = null; } // fail open
+  if (kind) channelKindCache.set(String(channelId),
+    { kind, expires: Date.now() + 10 * 60_000 });
+  return kind;
+}
+async function checkChannelGate(env, interaction) {
+  const name = interaction.data?.name;
+  const allowed = COMMAND_CHANNELS[name];
+  if (!allowed || isAdmin(env, interaction)) return null;
+  const kind = await lookupChannelKind(env, interaction.channel_id);
+  if (!kind || allowed.includes(kind)) return null;
+  const ids = channelIds(env);
+  const targets = allowed.filter(k => ids[k])
+    .map(k => `<#${ids[k]}>（${CHANNEL_LABELS[k]}）`).join(" か ");
+  const privateHint = allowed.includes("private")
+    ? "、または🔒プライベート解析チャンネル" : "";
+  return ephemeral(
+    `📍 \`/${name}\` はこのチャンネルでは使えません。` +
+    `${targets}${privateHint} で実行してください。` +
+    (name === "analyze"
+      ? "（📌-はじめに / 🎯-form-inbox のパネルから" +
+        "プライベート解析チャンネルも作れます）" : ""));
 }
 
 // Per-user /analyze cooldown (best effort: in-memory, per isolate).
@@ -293,10 +437,36 @@ function checkMaintenance(env, interaction) {
 }
 
 function checkAnalyzeGate(env, interaction) {
-  const { opts, video } = parseOptions(interaction);
+  const { opts, video, proVideo } = parseOptions(interaction);
   if (video && !isDiscordCdnUrl(video.url)) {
     return ephemeral("❌ 動画URLが許可されていません。" +
       "Discordに添付した動画を使ってください。");
+  }
+  if (proVideo && !isDiscordCdnUrl(proVideo.url)) {
+    return ephemeral("❌ 比較対象動画のURLが許可されていません。" +
+      "Discordに添付した動画を使ってください。");
+  }
+  if (interaction.data?.name === "analyze") {
+    const pro = resolveProSelection(opts, proVideo);
+    if (pro.mode === "custom" && !proVideo) {
+      return ephemeral("❌ 比較対象「自前プロ」には pro_video に" +
+        "お手本動画を添付してください。" +
+        "（自動で選ぶ場合は pro_mode=auto）");
+    }
+    if (pro.mode === "template" && !pro.template) {
+      return ephemeral("❌ 比較対象「テンプレートから選ぶ」には " +
+        "pro_template でお手本を選んでください。（一覧は `/pro`）");
+    }
+    if (proVideo) {
+      if (proVideo.content_type &&
+          !proVideo.content_type.startsWith("video/")) {
+        return ephemeral(`❌ 比較対象が動画ファイルではありません（${proVideo.content_type}）。`);
+      }
+      if (proVideo.size > MAX_VIDEO_BYTES) {
+        return ephemeral(`❌ 比較対象動画が大きすぎます（${(proVideo.size/1048576).toFixed(1)}MB > 100MB）。` +
+          "15秒程度に切り取るか圧縮してください。");
+      }
+    }
   }
   if (interaction.data?.name === "iq" && opts.youtube_url &&
       !isYoutubeUrl(opts.youtube_url)) {
@@ -447,8 +617,10 @@ function handleHelp() {
         "🌱 **はじめての人は3ステップ**: ①🔒プライベート解析を作る " +
         "②動画を `/analyze` に添付（ジャンル指定で精度UP） " +
         "③結果の「今週直す1点」を意識してもう1本。記録は `/mystats`。",
-        "**解析**: プライベートチャンネルを作って `/analyze` に動画を添付。" +
-        "ジャンル（スケート/ハンドリング等）指定で精度UP。結果は骨格動画・プロ比較・スコア・改善キュー。",
+        "**解析**: 🎯-form-inbox かプライベートチャンネルで `/analyze` に動画を添付" +
+        "（チャンネルごとに使えるコマンドが決まっています）。" +
+        "パネルでジャンルを選んでおけば、次回 `/analyze` は動画添付だけでOK。" +
+        "比較対象は pro_mode で自動／テンプレート／自前プロ動画から選べます。",
         "**結果ボタン**: 📩DMに送る / 🌐全体に共有 / 🔁L/R反転で再解析 / 📊成長グラフ",
         "**記録**: `/mystats` 自分の成績、`/pb` 自己ベストTOP5、`/leaderboard` 全員の種目別ベスト",
         "**学ぶ**: `/pro` プロお手本、`/quiz` 戦術IQクイズ、`/iq` プロ試合解説、`/match` 自分の試合分析",
@@ -679,7 +851,8 @@ async function createPrivateChannel(env, interaction) {
   await discordApi(env, "POST", `/channels/${channel.id}/messages`, {
     content: `<@${uid}> ここはあなただけの解析チャンネルです。\n` +
       "🌱 **はじめての3ステップ**\n" +
-      "1. `/analyze` に動画を添付（ジャンル指定で精度UP）\n" +
+      "1. 下のセレクトでジャンルを選んだら、`/analyze` は動画添付だけ" +
+      "（比較対象は pro_mode で自動／テンプレート／自前プロも選べます）\n" +
       "2. 結果スレッドの骨格動画・スコア・「今週直す1点」を確認\n" +
       "3. 意識してもう1本撮って再解析。推移は `/mystats`\n" +
       "終わったら下のボタンで削除できます。",
@@ -771,8 +944,11 @@ function shareConfirm(env, interaction) {
 // for the >100-char fallback path.
 const ctxRef = { current: null };
 
-async function dispatchMirror(env, interaction) {
-  const entryId = String(interaction.data.custom_id).split(":")[2];
+// Re-analyze from a history entry's stored source (mirror button and
+// the result "比較対象を変更" select). Overrides win over the stored
+// source; pro selection is preserved unless overridden.
+async function dispatchReanalyze(env, interaction, entryId, overrides = {},
+                                 messages = {}) {
   let entry = null;
   try {
     entry = ((await fetchHistory(env)).entries ?? [])
@@ -786,6 +962,10 @@ async function dispatchMirror(env, interaction) {
     return { content: "元動画の情報がありません（旧結果、またはURL期限切れ）。" +
       "`/analyze` で動画を再アップロードしてください。" };
   }
+  const proVideoUrl = overrides.pro_video_url ?? src.pro_video_url ?? "";
+  if (proVideoUrl && !isDiscordCdnUrl(proVideoUrl)) {
+    return { content: "比較対象動画のURLが許可されていません。再アップロードしてください。" };
+  }
   const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
   const inputs = {
     command: "analyze",
@@ -793,9 +973,15 @@ async function dispatchMirror(env, interaction) {
     filename: src.filename ?? "video.mp4",
     youtube_url: "",
     drill: src.drill ?? "",
+    pro_mode: overrides.pro_mode ?? src.pro_mode ?? "auto",
+    pro_template: overrides.pro_template ?? src.pro_template ?? "",
+    pro_video_url: proVideoUrl,
+    pro_filename: overrides.pro_filename ?? src.pro_filename ?? "",
     start: src.start ?? "", end: src.end ?? "",
     focus: src.focus ?? "center",
-    mirror: src.mirror ? "" : "true",  // toggle: mirror of mirror = original
+    mirror: overrides.mirror === "toggle"
+      ? (src.mirror ? "" : "true")  // mirror of mirror = original
+      : (overrides.mirror ?? (src.mirror ? "true" : "")),
     hand: src.hand ?? "",
     channel_id: interaction.channel_id ?? "",
     guild_id: interaction.guild_id ?? "",
@@ -814,10 +1000,41 @@ async function dispatchMirror(env, interaction) {
         "content-type": "application/json" },
       body: JSON.stringify({ ref: env.GH_REF || "main", inputs }) });
   if (!resp.ok) {
-    const detail = (await resp.text()).slice(0, 200);
-    return { content: `❌ 反転再解析の起動に失敗しました（GitHub API ${resp.status}）。時間をおいて試してください。` };
+    logEvent("reanalyze_dispatch_failed", { status: resp.status });
+    return { content: messages.fail ??
+      `❌ 再解析の起動に失敗しました（GitHub API ${resp.status}）。時間をおいて試してください。` };
   }
-  return { content: "🔁 L/R反転で再解析中です（利き手入替、数分かかります）…" };
+  return { content: messages.ok ?? "🔁 再解析中です（数分かかります）…" };
+}
+
+async function dispatchMirror(env, interaction) {
+  const entryId = String(interaction.data.custom_id).split(":")[2];
+  return dispatchReanalyze(env, interaction, entryId, { mirror: "toggle" }, {
+    ok: "🔁 L/R反転で再解析中です（利き手入替、数分かかります）…",
+    fail: "❌ 反転再解析の起動に失敗しました。時間をおいて試してください。",
+  });
+}
+
+// Result "比較対象を変更" select: value is "auto", "template:<id>" or
+// "custom". custom cannot take an attachment here (modals have no file
+// input), so it guides to /analyze with pro_mode=custom + pro_video.
+const CUSTOM_PRO_GUIDE =
+  "🎬 自前プロと比較するには、`/analyze` で自分の動画（video）と" +
+  "お手本動画（pro_video）を両方添付し、pro_mode に「自前プロ動画」を" +
+  "選んでください。ジャンルはパネルで選んでおけば省略できます。";
+async function dispatchProChange(env, interaction) {
+  const entryId = String(interaction.data.custom_id).split(":")[2];
+  const value = interaction.data?.values?.[0] ?? "auto";
+  if (value === "custom") return { content: CUSTOM_PRO_GUIDE };
+  const overrides = value.startsWith("template:")
+    ? { pro_mode: "template", pro_template: value.slice("template:".length),
+        pro_video_url: "", pro_filename: "" }
+    : { pro_mode: "auto", pro_template: "",
+        pro_video_url: "", pro_filename: "" };
+  return dispatchReanalyze(env, interaction, entryId, overrides, {
+    ok: "🎬 比較対象を変更して再解析中です（数分かかります）…",
+    fail: "❌ 再比較の起動に失敗しました。時間をおいて試してください。",
+  });
 }
 
 
@@ -849,6 +1066,9 @@ async function dispatchRetry(env, interaction) {
   if (src.youtube_url && !isYoutubeUrl(src.youtube_url)) {
     return { content: "元URLが許可されていません。再指定してください。" };
   }
+  if (src.pro_video_url && !isDiscordCdnUrl(src.pro_video_url)) {
+    return { content: "比較対象動画のURLが許可されていません。再アップロードしてください。" };
+  }
   const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
   const inputs = {
     command: entry.command || "analyze",
@@ -856,6 +1076,10 @@ async function dispatchRetry(env, interaction) {
     filename: src.filename ?? "video.mp4",
     youtube_url: src.youtube_url ?? "",
     drill: src.drill ?? "",
+    pro_mode: src.pro_mode ?? "auto",
+    pro_template: src.pro_template ?? "",
+    pro_video_url: src.pro_video_url ?? "",
+    pro_filename: src.pro_filename ?? "",
     start: src.start ?? "", end: src.end ?? "",
     focus: src.focus ?? "",
     mirror: src.mirror ? "true" : "",
@@ -978,10 +1202,11 @@ function handleComponent(env, interaction, ctx) {
   const id = String(interaction.data?.custom_id ?? "");
   if (id === "panel:genre") {
     const genre = interaction.data?.values?.[0] ?? "auto";
+    setGenrePreference(userId(interaction), genre);
     return ephemeral(
-      `ジャンル「${GENRE_LABELS[genre] ?? genre}」を選びました。\n` +
-      `このチャンネルで \`/analyze\` に動画を添付し、drill に ` +
-      `**${genre}** を指定してください（選択はコマンド側で確定します）。`);
+      `✅ ジャンル「${GENRE_LABELS[genre] ?? genre}」を覚えました（15分間）。\n` +
+      "あとは `/analyze` で動画を添付するだけです" +
+      "（drill を指定した場合はそちらが優先されます）。");
   }
   if (id === "help:pro") return handlePro(env, interaction, true);
   if (id === "help:pb") return handlePb(env, interaction, true);
@@ -1069,6 +1294,22 @@ function handleComponent(env, interaction, ctx) {
     return needToken(env) ?? deferredWork(ctx, interaction,
       () => deletePrivateChannel(env, interaction));
   }
+  if (id.startsWith("result:pro-custom:") || id.startsWith("result:pro:")) {
+    const owner = id.split(":")[3];
+    if (owner && owner !== userId(interaction) && !isAdmin(env, interaction)) {
+      return ephemeral("この結果の所有者か管理者だけが使えます。");
+    }
+    if (id.startsWith("result:pro-custom:") ||
+        interaction.data?.values?.[0] === "custom") {
+      return ephemeral(CUSTOM_PRO_GUIDE);
+    }
+    const maintenance = checkMaintenance(env, interaction);
+    if (maintenance) return maintenance;
+    const quota = checkDailyQuota(env, interaction);
+    if (quota) return quota;
+    return deferredWork(ctx, interaction,
+      () => dispatchProChange(env, interaction));
+  }
   if (id.startsWith("result:dm:") || id.startsWith("result:share:")) {
     const mode = id.startsWith("result:dm:") ? "dm" : "share";
     return (async () => {
@@ -1140,6 +1381,8 @@ export default {
     }
     if (interaction.type === INTERACTION_COMMAND &&
         INSTANT_COMMANDS.has(interaction.data?.name)) {
+      const channelGate = await checkChannelGate(env, interaction);
+      if (channelGate) return channelGate;
       logEvent("instant_command", { command: interaction.data.name,
         user_id: userId(interaction) });
       return { pb: handlePb, pro: handlePro, help: handleHelp,
@@ -1155,19 +1398,31 @@ export default {
     }
     if (interaction.type === INTERACTION_COMMAND &&
         interaction.data?.name === "admin") {
-      return isAdmin(env, interaction) ? adminPanel(env)
-        : ephemeral("管理者だけが使えます。");
+      if (!isAdmin(env, interaction))
+        return ephemeral("管理者だけが使えます。");
+      // Admin is exempt from channel routing (lockout safety); the
+      // panel itself is ephemeral and admin-only.
+      return adminPanel(env);
     }
     if (interaction.type === INTERACTION_COMMAND &&
         KNOWN_COMMANDS.has(interaction.data?.name)) {
       {
         const gate = checkMaintenance(env, interaction) ??
+          await checkChannelGate(env, interaction) ??
           checkAnalyzeGate(env, interaction) ??
           checkDailyQuota(env, interaction);
         if (gate) return gate;
       }
+      // Panel genre selection / channel default fill in an omitted
+      // drill; explicit drill always wins.
+      const resolved = interaction.data.name === "analyze"
+        ? resolveDrill(env, interaction) : { drill: "", source: "n/a" };
+      if (resolved.source !== "auto" && resolved.source !== "n/a")
+        logEvent("drill_resolved", { source: resolved.source,
+          drill: resolved.drill, user_id: userId(interaction) });
       // Ack within Discord's 3s window; analysis runs on GitHub Actions.
-      ctx.waitUntil(dispatchWorkflow(env, interaction));
+      ctx.waitUntil(dispatchWorkflow(env, interaction,
+        { drill: resolved.drill }));
       return jsonResponse({ type: RESPONSE_DEFERRED });
     }
     return jsonResponse({
@@ -1183,4 +1438,7 @@ export const __test = { handleComponent, handleModal, checkResultOwner,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
   dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature,
-  isDiscordCdnUrl, isYoutubeUrl, checkDailyQuota, checkAnalyzeGate };
+  isDiscordCdnUrl, isYoutubeUrl, checkDailyQuota, checkAnalyzeGate,
+  parseOptions, resolveProSelection, resolveDrill, setGenrePreference,
+  genreCache, checkChannelGate, channelKind, lookupChannelKind,
+  dispatchReanalyze, dispatchProChange, CUSTOM_PRO_GUIDE };

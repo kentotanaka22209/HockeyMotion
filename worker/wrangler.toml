@@ -22,6 +22,20 @@ SHARE_CHANNEL_ID = "1585976716843814994"
 # Discord user id allowed to use /admin (server owner)
 ADMIN_USER_ID = "963912153482543164"
 
+# --- Channel routing (command -> channel roles) ---
+# /analyze: form-inbox/home/private, /iq /match: match-iq/private,
+# /pb /leaderboard /mystats: growth-log/home/private, /admin: admin-panel.
+# Defaults are baked into worker/index.js; uncomment to override after
+# recreating channels. Private channels are detected via
+# PRIVATE_CATEGORY_ID / private-* name, threads inherit their parent.
+# FORM_INBOX_CHANNEL_ID = "1585889365706547200"
+# MATCH_IQ_CHANNEL_ID = "1585889368088911916"
+# GROWTH_LOG_CHANNEL_ID = "1585889371859722421"
+# ADMIN_PANEL_CHANNEL_ID = "1585976720077361173"
+# HOME_CHANNEL_ID = "1585967197094805616"
+# Optional per-channel default genre when drill is omitted and no panel
+# selection is cached, e.g. CHANNEL_GENRE_MAP = '{"1585889365706547200":"skate"}'
+
 # --- Emergency maintenance mode ---
 # Uncomment and set a message to stop new analyses (analyze/iq/match and
 # mirror/retry re-analysis) with an ephemeral notice; admin is exempt and
