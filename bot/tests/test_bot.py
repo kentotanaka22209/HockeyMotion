@@ -1082,3 +1082,40 @@ class ConfidenceBlendTest(unittest.TestCase):
         low=statistics.pstdev([p["l_wrist"][0] for p in out[5:-5]])
         high=statistics.pstdev([p["r_wrist"][0] for p in out[5:-5]])
         self.assertLess(low, high)
+
+class PoseCachePruneTest(unittest.TestCase):
+    def test_prune_keeps_newest(self):
+        import pipeline, tempfile, os, time
+        with tempfile.TemporaryDirectory() as td:
+            for i in range(5):
+                f=Path(td)/f"{i}.json"; f.write_text("{}")
+                os.utime(f,(time.time()+i,)*2)
+            pipeline.prune_pose_cache(Path(td), max_files=2)
+            self.assertEqual(sorted(p.name for p in Path(td).glob("*.json")),["3.json","4.json"])
+
+class TrendStatsTest(unittest.TestCase):
+    def test_delta_and_streak(self):
+        import weekly
+        e=[{"ts":f"2026-12-{d:02d}T00:00:00+00:00","overall":s,"technique":"crossover"}
+           for d,s in [(20,50),(21,55),(22,60),(23,70),(24,75),(25,80)]]
+        st=weekly.trend_stats(e)
+        self.assertEqual(st["delta"],20); self.assertEqual(st["streak_days"],6)
+        self.assertEqual(st["best"],80)
+
+class DailyQuizTest(unittest.TestCase):
+    def test_deterministic_pick_and_buttons(self):
+        import daily_quiz, json
+        qs=json.loads((Path(daily_quiz.__file__).parent/"quiz.json").read_text(encoding="utf-8"))["questions"]
+        q1=daily_quiz.pick_question(qs,"2026-12-26")
+        self.assertEqual(q1,daily_quiz.pick_question(qs,"2026-12-26"))
+        body=daily_quiz.payload(q1,"2026-12-26")
+        ids=[c["custom_id"] for c in body["components"][0]["components"]]
+        self.assertTrue(all(i.startswith(f"quiz:ans:{q1['id']}:") for i in ids))
+
+class ProForumPanelTest(unittest.TestCase):
+    def test_panel_exists(self):
+        import post_panels
+        panel=post_panels.PANELS["pro_forum"]
+        self.assertIn("プロ動画フォーラム",panel["embeds"][0]["title"])
+        ids=[c["custom_id"] for c in panel["components"][0]["components"]]
+        self.assertIn("help:pro",ids)

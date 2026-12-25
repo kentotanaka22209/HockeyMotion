@@ -743,3 +743,18 @@ test("/pb shows only own records (no other users' links)", async () => {
   assert.ok(!text.includes("99点"));
   assert.ok(!text.includes("secret"));
 });
+
+test("/compare diffs own last two of same technique", async () => {
+  mockFetch((url) => url.includes("history.json") ? { json: { entries: [
+    { technique: "crossover", overall: 60, user_id: "me", ts: "2026-12-20",
+      axes: { stance: 50, vision: 70 } },
+    { technique: "crossover", overall: 99, user_id: "other", ts: "2026-12-21", axes: {} },
+    { technique: "crossover", overall: 72, user_id: "me", ts: "2026-12-25",
+      axes: { stance: 65, vision: 68 } },
+  ] } } : {});
+  const inter = { data: { name: "compare", options: [] },
+    member: { user: { id: "me" } } };
+  const text = JSON.stringify(await (await __test.handleCompare(ENV, inter)).json());
+  assert.match(text, /60点 → \*\*72点\*\*（\+12点）/);
+  assert.ok(!text.includes("99"));
+});
