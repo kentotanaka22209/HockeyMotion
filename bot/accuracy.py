@@ -309,6 +309,27 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                     if lens[i] > 1e-6:
                         b = mid + (b - mid) * (target / lens[i])
                         filled[i]["nose"] = [float(b[0]), float(b[1]), filled[i]["nose"][2]]
+    # Torso-diagonal consistency: shoulder-to-opposite-hip diagonals
+    # are near-rigid; a frame deviating >45% is a hip/shoulder snap
+    # that width checks miss (both points moved together). Pull the
+    # hip toward the shoulder to the boundary.
+    for sh, hip in (("l_shoulder", "r_hip"), ("r_shoulder", "l_hip")):
+        if sh not in pose_keys or hip not in pose_keys or n < 5:
+            continue
+        lens = []
+        for i in range(n):
+            a = np.array(filled[i][sh][:2]); b = np.array(filled[i][hip][:2])
+            lens.append(float(np.linalg.norm(b - a)))
+        med = float(np.median(lens))
+        if med <= 1.0:
+            continue
+        for i in range(n):
+            if lens[i] > 1.45 * med or lens[i] < 0.55 * med:
+                a = np.array(filled[i][sh][:2]); b = np.array(filled[i][hip][:2])
+                target = min(max(lens[i], 0.55 * med), 1.45 * med)
+                if lens[i] > 1e-6:
+                    b = a + (b - a) * (target / lens[i])
+                    filled[i][hip] = [float(b[0]), float(b[1]), filled[i][hip][2]]
     # Velocity clamp: a landmark cannot teleport faster than a
     # body-scaled step per frame. Sustained fast motion (wrist in a
     # shot) gets a generous cap; torso keys are slow by anatomy.

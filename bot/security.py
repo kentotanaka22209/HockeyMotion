@@ -91,6 +91,9 @@ _SHOPIFY_RE = re.compile(r"\bshp(?:at|ca|pa|ss)_[A-Za-z0-9]{16,}\b")
 _SQUARE_RE = re.compile(r"\b(?:sq0atp-[A-Za-z0-9_-]{16,}|EAAA[A-Za-z0-9_-]{20,})\b")
 _DISCORD_MFA_RE = re.compile(r"\bmfa\.[A-Za-z0-9_-]{20,}\b")
 _COOKIE_RE = re.compile(r"(?i)\b(cookie|set-cookie)\s*:\s*[^\r\n]+")
+_TELEGRAM_RE = re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}\b")
+_NOTION_RE = re.compile(r"\b(?:secret_|ntn_)[A-Za-z0-9]{20,}\b")
+_LINEAR_RE = re.compile(r"\blin_api_[A-Za-z0-9]{20,}\b")
 
 
 def redact(text) -> str:
@@ -120,6 +123,9 @@ def redact(text) -> str:
     s = _SQUARE_RE.sub("[token]", s)
     s = _DISCORD_MFA_RE.sub("[token]", s)
     s = _COOKIE_RE.sub(r"\1: [token]", s)
+    s = _TELEGRAM_RE.sub("[token]", s)
+    s = _NOTION_RE.sub("[token]", s)
+    s = _LINEAR_RE.sub("[token]", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)
     s = _AUTH_RE.sub("authorization: [token]", s)
