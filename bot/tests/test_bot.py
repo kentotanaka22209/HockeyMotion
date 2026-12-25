@@ -208,3 +208,109 @@ class WarpAndNormalizeTest(unittest.TestCase):
         a = pipeline._features({"frames": [{"pose_norm": base}]})
         b = pipeline._features({"frames": [{"pose_norm": scaled}]})
         self.assertTrue((abs(a - b) < 1e-9).all())
+
+
+class CleanupPrivateTest(unittest.TestCase):
+    def _chan(self, age_days, topic="owner:123", name="private-user-1234",
+              last_age_days=None):
+        from datetime import datetime, timedelta, timezone
+        import cleanup_private as cp
+        now = datetime(2026, 12, 25, tzinfo=timezone.utc)
+        def snow(dt):
+            ms = int(dt.timestamp() * 1000) - cp.DISCORD_EPOCH_MS
+            return str(ms << 22)
+        ch = {"id": snow(now - timedelta(days=age_days)), "name": name,
+              "topic": topic, "last_message_id": None}
+        if last_age_days is not None:
+            ch["last_message_id"] = snow(now - timedelta(days=last_age_days))
+        return ch, now
+
+    def test_fresh_channel_kept(self):
+        import cleanup_private as cp
+        ch, now = self._chan(3)
+        self.assertIsNone(cp.decide_action(ch, now))
+
+    def test_idle_7d_warns_first_not_delete(self):
+        import cleanup_private as cp
+        ch, now = self._chan(10)
+        self.assertEqual(cp.decide_action(ch, now), "warn")
+
+    def test_warned_last_week_and_still_idle_deletes(self):
+        import cleanup_private as cp
+        ch, now = self._chan(20, topic="owner:123 cleanup-warned:2026-12-18")
+        self.assertEqual(cp.decide_action(ch, now), "delete")
+
+    def test_warned_recently_waits(self):
+        import cleanup_private as cp
+        ch, now = self._chan(20, topic="owner:123 cleanup-warned:2026-12-24")
+        self.assertIsNone(cp.decide_action(ch, now))
+
+    def test_activity_after_warning_clears(self):
+        import cleanup_private as cp
+        ch, now = self._chan(20, topic="owner:123 cleanup-warned:2026-12-18",
+                             last_age_days=1)
+        self.assertEqual(cp.decide_action(ch, now), "clear")
+
+    def test_non_private_or_no_owner_untouched(self):
+        import cleanup_private as cp
+        ch, now = self._chan(60, name="general")
+        self.assertIsNone(cp.decide_action(ch, now))
+        ch, now = self._chan(60, topic="no owner here")
+        self.assertIsNone(cp.decide_action(ch, now))
+
+    def test_topic_stamp_roundtrip(self):
+        from datetime import datetime, timezone
+        import cleanup_private as cp
+        now = datetime(2026, 12, 25, tzinfo=timezone.utc)
+        stamped = cp.stamped_topic("owner:123 memo", now)
+        self.assertIn("cleanup-warned:2026-12-25", stamped)
+        self.assertEqual(cp.cleared_topic(stamped), "owner:123 memo")
+
+
+class DrillVideoLinkTest(unittest.TestCase):
+    def _doc(self, tech="stickhandling"):
+        return {"meta": {"technique": tech},
+                "scores": {"overall": 70, "axes": {
+                    "stance": 80, "rom_power": 80, "vision": 40,
+                    "tempo_release": 80, "stability": 80}},
+                "summary": {}}
+
+    def test_url_targets_weakest_axis(self):
+        import drills
+        url = drills.drill_video_url(self._doc())
+        self.assertTrue(url.startswith(
+            "https://www.youtube.com/results?search_query="))
+        self.assertIn("head+up", url)  # vision weakest
+
+    def test_drill_text_includes_link(self):
+        import drills
+        text = drills.drill_text(self._doc("wrist_shot"))
+        self.assertIn("次のドリル動画を探す", text)
+        self.assertIn("youtube.com/results", text)
+
+    def test_unknown_technique_fallback(self):
+        import drills
+        self.assertIn("ice+hockey+training+drill",
+                      drills.drill_video_url(self._doc("unknown")))
+
+
+class SetProfileTest(unittest.TestCase):
+    def test_payloads_within_limits(self):
+        import set_profile
+        payloads = set_profile.profile_payloads("x" * 500, "y" * 900)
+        self.assertEqual(len(payloads["/users/@me"]["bio"]), 190)
+        self.assertEqual(
+            len(payloads["/applications/@me"]["description"]), 400)
+
+    def test_dry_run_no_network(self):
+        import set_profile
+        with mock.patch.object(set_profile.requests, "patch") as patch:
+            self.assertEqual(set_profile.main(["--dry-run"]), 0)
+            patch.assert_not_called()
+
+
+class LeaderboardCommandTest(unittest.TestCase):
+    def test_registered(self):
+        import register_commands
+        names = [c["name"] for c in register_commands.COMMANDS]
+        self.assertIn("leaderboard", names)

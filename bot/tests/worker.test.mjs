@@ -226,3 +226,23 @@ test("daily quota: 100/day global, admin exempt, resets next day", async () => {
   assert.equal(__test.checkDailyQuota(env, inter("u0"),
     new Date("2026-12-26T10:00:00Z")), null);
 });
+
+test("leaderboard: per-user best TOP5, ephemeral, no links", async () => {
+  mockFetch((url) => url.includes("history.json") ? { json: { entries: [
+    { user_id: "a", technique: "wrist_shot", overall: 70, ts: "2026-12-20T00:00:00Z", message_url: "https://secret" },
+    { user_id: "a", technique: "wrist_shot", overall: 88, ts: "2026-12-24T00:00:00Z" },
+    { user_id: "b", technique: "wrist_shot", overall: 95, ts: "2026-12-23T00:00:00Z" },
+    { user_id: null, technique: "wrist_shot", overall: 100, ts: "2026-12-23T00:00:00Z" },
+    { user_id: "c", technique: "crossover", overall: 60, ts: "2026-12-23T00:00:00Z" },
+  ] } } : {});
+  const inter = command("leaderboard");
+  inter.data.options = [{ name: "drill", value: "wrist_shot" }];
+  const data = await body(await __test.handleLeaderboard(ENV, inter));
+  assert.equal(data.data.flags, 64);
+  const desc = data.data.embeds[0].description;
+  assert.match(desc, /🥇 <@b> 95点/);
+  assert.match(desc, /🥈 <@a> 88点/);  // best per user, not 70
+  assert.doesNotMatch(desc, /100点/);   // no-user entry excluded
+  assert.doesNotMatch(desc, /secret/);  // no private result links
+  assert.doesNotMatch(desc, /クロスオーバー/); // drill filter
+});
