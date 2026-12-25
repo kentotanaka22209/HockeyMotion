@@ -17,6 +17,11 @@ const INTERACTION_COMMAND = 2;
 const RESPONSE_PONG = 1;
 const RESPONSE_DEFERRED = 5;
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro"]);
+const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
+const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
+  stickhandling: "スティックハンドリング", wrist_shot: "リストショット",
+  slap_shot: "スラップショット", sweep_pass: "スイープパス" };
 
 function hexToBytes(hex) {
   const bytes = new Uint8Array(hex.length / 2);
@@ -122,6 +127,60 @@ async function dispatchWorkflow(env, interaction) {
   }
 }
 
+async function fetchRepoJson(env, path) {
+  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
+  const resp = await fetch(
+    `https://raw.githubusercontent.com/${repo}/${env.GH_REF || "main"}/${path}`,
+    { headers: { authorization: `Bearer ${env.GH_TOKEN}`,
+                 "user-agent": "hockeymotion-discord-worker" } });
+  if (!resp.ok) throw new Error(`GitHub raw ${resp.status}`);
+  return resp.json();
+}
+
+function embedReply(title, description, color = COLOR_BLUE) {
+  return jsonResponse({ type: 4, data: { embeds: [{ title, description, color }] } });
+}
+
+async function handlePb(env, interaction) {
+  const { opts } = parseOptions(interaction);
+  let entries = [];
+  try {
+    entries = (await fetchRepoJson(env, "bot/history.json")).entries ?? [];
+  } catch { /* no history yet */ }
+  const techs = opts.drill ? [opts.drill] : Object.keys(TECH_LABELS);
+  const lines = [];
+  for (const tech of techs) {
+    const rows = entries.filter(e => e.technique === tech)
+      .sort((a, b) => b.overall - a.overall).slice(0, 5);
+    lines.push(`**${TECH_LABELS[tech] ?? tech}**`);
+    if (!rows.length) { lines.push("記録なし"); continue; }
+    rows.forEach((e, i) => {
+      const date = (e.ts ?? "").slice(0, 10);
+      const link = e.message_url ? ` [結果](${e.message_url})` : "";
+      lines.push(`${i + 1}. ${e.overall}点 (${date})${link}`);
+    });
+  }
+  return embedReply("🏆 自己ベスト TOP5", lines.join("\n"), COLOR_GREEN);
+}
+
+async function handlePro(env, interaction) {
+  const { opts } = parseOptions(interaction);
+  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
+  const ref = env.GH_REF || "main";
+  let templates = [];
+  try {
+    templates = (await fetchRepoJson(env, "shared/pro_library/manifest.json")).templates ?? [];
+  } catch {
+    return embedReply("プロライブラリ取得失敗", "manifest.jsonを読めませんでした。", COLOR_AMBER);
+  }
+  const rows = opts.drill ? templates.filter(t => t.technique === opts.drill) : templates;
+  const lines = rows.map(t => {
+    const url = `https://raw.githubusercontent.com/${repo}/${ref}/shared/pro_library/${t.video_file}`;
+    return `**${t.title}** ${t.overall_score}点 — ${t.subtitle}\n[お手本動画](${url}) / ${t.attribution}`;
+  });
+  return embedReply("🎬 プロお手本ライブラリ", lines.join("\n\n") || "該当なし");
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -146,6 +205,11 @@ export default {
     }
     if (interaction.type === INTERACTION_PING) {
       return jsonResponse({ type: RESPONSE_PONG });
+    }
+    if (interaction.type === INTERACTION_COMMAND &&
+        INSTANT_COMMANDS.has(interaction.data?.name)) {
+      return interaction.data.name === "pb"
+        ? handlePb(env, interaction) : handlePro(env, interaction);
     }
     if (interaction.type === INTERACTION_COMMAND &&
         KNOWN_COMMANDS.has(interaction.data?.name)) {
