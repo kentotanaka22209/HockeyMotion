@@ -33,7 +33,7 @@ const GENRE_LABELS = { skate: "スケート", handling: "ハンドリング",
 const GENRE_TECHNIQUE = { skate: "forward_stride", handling: "stickhandling",
   skate_handling: "stickhandling", shooting: "wrist_shot", passing: "sweep_pass" };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -346,6 +346,36 @@ async function handlePb(env, interaction, ephemeralFlag = false) {
   return embedReply("🏆 自己ベスト TOP5", lines.join("\n"), COLOR_GREEN, ephemeralFlag);
 }
 
+
+// /leaderboard: per-technique best score per user, TOP5 (ephemeral).
+// Only scores/dates/mentions are shown (no result links), so private
+// analyses stay private; entries without user_id are excluded.
+async function handleLeaderboard(env, interaction) {
+  const { opts } = parseOptions(interaction);
+  let entries = [];
+  try { entries = (await fetchHistory(env)).entries ?? []; } catch { /* none */ }
+  const techs = opts.drill ? [opts.drill] : Object.keys(TECH_LABELS);
+  const lines = [];
+  for (const tech of techs) {
+    const bestByUser = new Map();
+    for (const e of entries) {
+      if (e.technique !== tech || !e.user_id) continue;
+      const cur = bestByUser.get(e.user_id);
+      if (!cur || e.overall > cur.overall) bestByUser.set(e.user_id, e);
+    }
+    const rows = [...bestByUser.values()]
+      .sort((a, b) => b.overall - a.overall).slice(0, 5);
+    lines.push(`**${TECH_LABELS[tech] ?? tech}**`);
+    if (!rows.length) { lines.push("記録なし"); continue; }
+    const medals = ["🥇", "🥈", "🥉", "4.", "5."];
+    rows.forEach((e, i) => {
+      lines.push(`${medals[i]} <@${e.user_id}> ${e.overall}点 (${String(e.ts ?? "").slice(0, 10)})`);
+    });
+  }
+  return embedReply("🏆 リーダーボード（種目別ベスト）", lines.join("\n"),
+    COLOR_GREEN, true);
+}
+
 async function handlePro(env, interaction, ephemeralFlag = false) {
   const { opts } = parseOptions(interaction);
   const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
@@ -378,7 +408,7 @@ function handleHelp() {
         "**解析**: プライベートチャンネルを作って `/analyze` に動画を添付。" +
         "ジャンル（スケート/ハンドリング等）指定で精度UP。結果は骨格動画・プロ比較・スコア・改善キュー。",
         "**結果ボタン**: 📩DMに送る / 🌐全体に共有 / 🔁L/R反転で再解析 / 📊成長グラフ",
-        "**記録**: `/mystats` 自分の成績、`/pb` 自己ベストTOP5",
+        "**記録**: `/mystats` 自分の成績、`/pb` 自己ベストTOP5、`/leaderboard` 全員の種目別ベスト",
         "**学ぶ**: `/pro` プロお手本、`/quiz` 戦術IQクイズ、`/iq` プロ試合解説、`/match` 自分の試合分析",
       ].join("\n\n") }],
     components: [actionRow(
@@ -853,6 +883,7 @@ export default {
         user_id: userId(interaction) });
       return { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
+               leaderboard: handleLeaderboard,
              }[interaction.data.name](env, interaction);
     }
     if (interaction.type === INTERACTION_COMPONENT) {
@@ -885,6 +916,7 @@ export default {
 };
 
 export const __test = { handleComponent, handleModal, checkResultOwner,
+  handleLeaderboard,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
   dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature,
   isDiscordCdnUrl, isYoutubeUrl, checkDailyQuota, checkAnalyzeGate };
