@@ -1,0 +1,67 @@
+name: Discord Growth Graph
+
+# Dispatched by the Cloudflare Worker when a user presses 📊 成長グラフ
+# on an analysis result. Renders the user's trend PNG from
+# bot/data/history.json and posts it into the result thread.
+# Secrets: DISCORD_TOKEN.
+
+on:
+  workflow_dispatch:
+    inputs:
+      user_id:
+        description: "Requesting user ID"
+        required: true
+        type: string
+      channel_id:
+        description: "Thread/channel to post the graph into"
+        required: true
+        type: string
+      application_id:
+        description: "Discord application ID"
+        required: false
+        type: string
+        default: ""
+      interaction_token:
+        description: "Discord interaction token (15 min validity)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Japanese font
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install "requests>=2.31" "matplotlib>=3.8" "numpy>=1.26"
+
+      - name: Render and post growth graph
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          JOB_USER_ID: ${{ inputs.user_id }}
+          JOB_CHANNEL_ID: ${{ inputs.channel_id }}
+        run: python bot/graph_job.py
+
+      - name: Notify failure to Discord
+        if: failure()
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          JOB_LABEL: 成長グラフ生成
+          JOB_CHANNEL_ID: ${{ inputs.channel_id }}
+          JOB_APPLICATION_ID: ${{ inputs.application_id }}
+          JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
+        run: pip install -q "requests>=2.31" && python bot/notify_failure.py
