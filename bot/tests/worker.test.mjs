@@ -1244,3 +1244,25 @@ test("efficiencyLines gain per clip", () => {
   const rows=[50,52,54,70,72,74].map((o,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,technique:"crossover",overall:o}));
   assert.match(__test.efficiencyLines(rows).join("\n"),/\+20\.0点/);
 });
+
+test("heatmapLines weekday band grid", () => {
+  const rows=Array.from({length:5},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,technique:"crossover",overall:60}));
+  assert.match(__test.heatmapLines(rows).join("\n"),/最多は/);
+});
+
+test("volatilityLines swing and floor", () => {
+  const rows=[50,70,50,70,60,61,62,63].map((o,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,technique:"crossover",overall:o}));
+  assert.match(__test.volatilityLines(rows).join("\n"),/床/);
+});
+
+test("bestdayLines ranks days by average", () => {
+  const rows=[{ts:"2026-12-01T03:00:00Z",overall:90},{ts:"2026-12-01T04:00:00Z",overall:80},
+    {ts:"2026-12-02T03:00:00Z",overall:50},{ts:"2026-12-02T04:00:00Z",overall:60}];
+  assert.match(__test.bestdayLines(rows).join("\n"),/2026-12-01.*平均85/);
+});
+
+test("axisgapLines gap trend", () => {
+  const rows=Array.from({length:6},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,overall:60,
+    axes:{stance:40+i*5,vision:80}}));
+  assert.match(__test.axisgapLines(rows).join("\n"),/軸ギャップ/);
+});

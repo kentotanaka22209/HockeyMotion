@@ -1652,3 +1652,27 @@ class RedactAiKeysTest(unittest.TestCase):
         out=security.redact("sk-ant-"+"a"*30+" xai-"+"b"*30+" sk-proj-"+"c"*30)
         for frag in ("sk-ant","xai-","sk-proj"):
             self.assertNotIn(frag,out)
+
+
+class TorsoDiagonalTest(unittest.TestCase):
+    def test_hip_snap_pulled_to_boundary(self):
+        import accuracy, math
+        keys=["l_shoulder","r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(15):
+            r_hip=[185.0,300.0,0.95]
+            if i==7: r_hip=[185.0,700.0,0.95]
+            raw.append({"l_shoulder":[90.0,100.0,0.95],"r_shoulder":[190.0,100.0,0.95],
+                        "l_hip":[95.0,300.0,0.95],"r_hip":r_hip})
+        out=accuracy.refine_poses(raw,keys,30.0)
+        d=math.hypot(out[7]["r_hip"][0]-out[7]["l_shoulder"][0],
+                     out[7]["r_hip"][1]-out[7]["l_shoulder"][1])
+        self.assertLess(d,380)
+
+
+class RedactTelegramNotionLinearTest(unittest.TestCase):
+    def test_redact(self):
+        import security
+        out=security.redact("123456789:AA"+"a"*32+" secret_"+"b"*24+" lin_api_"+"c"*24)
+        for frag in ("AAaaa","secret_","lin_api"):
+            self.assertNotIn(frag,out)
