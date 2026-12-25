@@ -1566,3 +1566,48 @@ test("prototype technique/genre labels fall back to raw key", () => {
   const top=__test.topclipsLines(rows).join("\n");
   assert.doesNotMatch(top,/\[object Object\]/);
 });
+
+test("handperfLines left vs right declared", () => {
+  const rows=Array.from({length:8},(_,i)=>({overall:i<4?80:60,
+    source:{hand:i<4?"left":"right"}}));
+  const out=__test.handperfLines(rows).join("\n");
+  assert.match(out,/左指定: \*\*80\.0点\*\*（4本）/);
+  assert.match(out,/差（左−右）: \*\*\+20\.0点\*\*/);
+});
+
+test("mirrorperfLines mirrored vs normal", () => {
+  const rows=Array.from({length:8},(_,i)=>({overall:i<4?50:70,
+    source:{mirror:i<4}}));
+  const out=__test.mirrorperfLines(rows).join("\n");
+  assert.match(out,/L\/R反転: \*\*50\.0点\*\*（4本）/);
+  assert.match(out,/選択の偏り/);
+});
+
+test("voltrendLines pace last 28 vs prior 28", () => {
+  const now=Date.parse("2026-12-26T03:00:00Z");
+  const rows=[...Array(8)].map((_,i)=>({ts:new Date(now-(i+1)*86400000).toISOString(),overall:70}));
+  rows.push(...[...Array(2)].map((_,i)=>({ts:new Date(now-(35+i*7)*86400000).toISOString(),overall:70})));
+  const out=__test.voltrendLines(rows,now).join("\n");
+  assert.match(out,/直近28日: \*\*8本\*\*（週2\.0本ペース）/);
+  assert.match(out,/ペースが上がってる/);
+});
+
+test("consisttrendLines IQR narrowing", () => {
+  const rows=Array.from({length:16},(_,i)=>({ts:`2026-12-${String(i+1).padStart(2,"0")}T03:00:00Z`,
+    overall:i<8?(i%2?90:50):(i%2?74:70)}));
+  const out=__test.consisttrendLines(rows).join("\n");
+  assert.match(out,/ばらつきが狭くなってる/);
+});
+
+
+test("history strings cannot inject markdown links", () => {
+  const evil="[click](https://evil.example)";
+  const tagged=[{overall:80,tags:[evil]}];
+  const out=__test.tagLines(tagged).join("\n");
+  assert.doesNotMatch(out,/(?<!\\)\[click\]\(https/);
+  const pro=Array.from({length:5},()=>({overall:70,pro_label:evil,pro_mode:"custom"}));
+  assert.doesNotMatch(__test.prouseLines(pro).join("\n"),/(?<!\\)\[click\]\(https/);
+  // Technique carrying markdown is not a valid history row at all.
+  assert.equal(__test.validEntries([{overall:80,technique:evil}]).length,0);
+  assert.equal(__test.validEntries([{overall:80,technique:"wrist_shot"}]).length,1);
+});

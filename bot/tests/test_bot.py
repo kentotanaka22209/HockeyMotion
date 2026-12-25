@@ -1897,3 +1897,25 @@ class RedactDatabricksClerkTest(unittest.TestCase):
             + " rpa_" + "b" * 24 + " BSA" + "c" * 24)
         for frag in ("dapi0123", "pk_live_", "rpa_bbb", "BSAccc"):
             self.assertNotIn(frag, out)
+
+
+class PuckAspectPenaltyTest(unittest.TestCase):
+    def test_tall_boot_blob_does_not_outrank_puck(self):
+        import accuracy, cv2, numpy as np
+        f=np.full((800,1000,3),240,np.uint8)
+        # Tall dark ellipse (boot-like) right at the search centre.
+        cv2.ellipse(f,(400,400),(8,16),0,0,360,(10,10,10),-1)
+        cv2.circle(f,(460,410),11,(10,10,10),-1)   # puck-sized
+        cands=accuracy._dark_blob_candidates(f,400,400,130,150)
+        self.assertTrue(cands)
+        self.assertGreater(cands[0][0][0],430)
+
+
+class RedactRenderFlyDockerTest(unittest.TestCase):
+    def test_redact(self):
+        import security
+        out = security.redact(
+            "rnd_" + "a" * 24 + " FlyV1 fm1_" + "b" * 24
+            + " dckr_pat_" + "c" * 24 + " ops_eyJ" + "d" * 24)
+        for frag in ("rnd_aaa", "FlyV1", "fm1_bbb", "dckr_pat_", "ops_eyJ"):
+            self.assertNotIn(frag, out)
