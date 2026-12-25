@@ -34,6 +34,7 @@ const GENRE_TECHNIQUE = { skate: "forward_stride", handling: "stickhandling",
   skate_handling: "stickhandling", shooting: "wrist_shot", passing: "sweep_pass" };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
 const INSTANT_COMMANDS = new Set(["pb", "pro"]);
+const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
   stickhandling: "スティックハンドリング", wrist_shot: "リストショット",
@@ -143,6 +144,10 @@ async function dispatchWorkflow(env, interaction) {
   }
 }
 
+async function fetchHistory(env) {
+  try { return await fetchRepoJson(env, HISTORY_PATH); }
+  catch { return fetchRepoJson(env, "bot/history.json"); } // legacy path
+}
 async function fetchRepoJson(env, path) {
   const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
   const resp = await fetch(
@@ -211,7 +216,7 @@ async function handlePb(env, interaction) {
   const { opts } = parseOptions(interaction);
   let entries = [];
   try {
-    entries = (await fetchRepoJson(env, "bot/history.json")).entries ?? [];
+    entries = (await fetchHistory(env)).entries ?? [];
   } catch { /* no history yet */ }
   const techs = opts.drill ? [opts.drill] : Object.keys(TECH_LABELS);
   const lines = [];
@@ -339,11 +344,14 @@ function adminPanel() {
     flags: EPHEMERAL,
     embeds: [{ title: "🛠️ 管理者パネル", color: COLOR_AMBER,
       description: "プロ動画ライブラリと統計を管理します。" }],
-    components: [actionRow(
-      button("admin:list", "🎬 プロ動画一覧"),
-      button("admin:add", "➕ プロ動画追加", 3),
-      button("admin:delete", "🗑️ プロ動画削除", 4),
-      button("admin:stats", "📊 統計"))],
+    components: [
+      actionRow(
+        button("admin:list", "🎬 プロ動画一覧"),
+        button("admin:add", "➕ プロ動画追加", 3),
+        button("admin:edit", "✏️ プロ動画編集")),
+      actionRow(
+        button("admin:delete", "🗑️ プロ動画削除", 4),
+        button("admin:stats", "📊 統計"))],
   }});
 }
 function modal(customId, title, fields) {
@@ -360,36 +368,16 @@ function modalValues(interaction) {
   return out;
 }
 const MANIFEST_PATH = "shared/pro_library/manifest.json";
-function b64encodeUtf8(s) { return btoa(unescape(encodeURIComponent(s))); }
-function b64decodeUtf8(s) { return decodeURIComponent(escape(atob(s.replace(/\n/g, "")))); }
-
-async function updateManifest(env, mutate, message) {
-  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
-  const url = `https://api.github.com/repos/${repo}/contents/${MANIFEST_PATH}`;
-  const headers = { authorization: `Bearer ${env.GH_TOKEN}`,
-    accept: "application/vnd.github+json", "user-agent": "hockeymotion-discord-worker" };
-  const get = await fetch(`${url}?ref=${env.GH_REF || "main"}`, { headers });
-  if (!get.ok) throw new Error(`GitHub Contents GET ${get.status}`);
-  const file = await get.json();
-  const manifest = JSON.parse(b64decodeUtf8(file.content));
-  const result = mutate(manifest);
-  const put = await fetch(url, { method: "PUT", headers,
-    body: JSON.stringify({ message, branch: env.GH_REF || "main", sha: file.sha,
-      content: b64encodeUtf8(JSON.stringify(manifest, null, 2) + "\n") }) });
-  if (!put.ok) throw new Error(`GitHub Contents PUT ${put.status}: ${(await put.text()).slice(0, 200)}`);
-  return result;
-}
-
 async function adminList(env) {
   const templates = (await fetchRepoJson(env, MANIFEST_PATH)).templates ?? [];
   const lines = templates.map(t =>
-    `- \`${t.id}\` **${t.title}** [${GENRE_LABELS[t.genre] ?? t.technique}]` +
+    `- id: \`${t.id}\` **${t.title}** [${GENRE_LABELS[t.genre] ?? t.technique}]` +
     (t.video_url ? " (外部URL)" : ""));
   return { embeds: [{ title: `🎬 プロ動画一覧 (${templates.length}件)`,
     description: lines.join("\n").slice(0, 4000) || "なし", color: COLOR_BLUE }] };
 }
 async function adminStats(env) {
-  const entries = (await fetchRepoJson(env, "bot/history.json")).entries ?? [];
+  const entries = (await fetchHistory(env)).entries ?? [];
   const byTech = {};
   for (const e of entries) (byTech[e.technique] ??= []).push(e.overall);
   const lines = [`総解析数: **${entries.length}件**`];
@@ -399,30 +387,37 @@ async function adminStats(env) {
   }
   return { embeds: [{ title: "📊 統計", description: lines.join("\n"), color: COLOR_GREEN }] };
 }
-async function adminAdd(env, interaction) {
+// Add/edit/delete run on GitHub Actions (admin.yml + bot/admin_job.py),
+// which commits manifest.json with the workflow GITHUB_TOKEN. The old
+// path updated the manifest via the Contents API with GH_TOKEN, but that
+// PAT only has Actions permissions, so it always failed with 403.
+async function dispatchAdmin(env, interaction, action) {
   const v = modalValues(interaction);
-  const genre = GENRE_TECHNIQUE[v.genre] ? v.genre : "auto";
-  const id = "pro_custom_" + Date.now().toString(36);
-  await updateManifest(env, manifest => {
-    manifest.templates.push({
-      id, title: v.title, subtitle: v.description || "",
-      technique: GENRE_TECHNIQUE[genre] ?? "stickhandling", genre,
-      camera_angle: "front", surface: "ice", video_file: "", video_url: v.url,
-      overall_score: null, attribution: "管理者追加（外部URL、実ファイル未取り込み）",
-    });
-  }, `feat(pro): admin added ${id} via Discord`);
-  return { content: `➕ プロ動画を追加しました: **${v.title}** (id: \`${id}\`)。/pro に即反映されます。` };
-}
-async function adminDelete(env, interaction) {
-  const { id } = modalValues(interaction);
-  let removed = null;
-  await updateManifest(env, manifest => {
-    const i = manifest.templates.findIndex(t => t.id === id.trim());
-    if (i >= 0) removed = manifest.templates.splice(i, 1)[0];
-  }, `feat(pro): admin removed ${id} via Discord`);
-  return { content: removed
-    ? `🗑️ 削除しました: **${removed.title}** (\`${id}\`)`
-    : `id \`${id}\` は見つかりませんでした。` };
+  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
+  const inputs = {
+    action,
+    pro_id: (v.id ?? "").trim() ||
+      (action === "add" ? "pro_custom_" + Date.now().toString(36) : ""),
+    title: v.title ?? "", url: v.url ?? "", genre: v.genre ?? "",
+    description: v.description ?? "",
+    application_id: interaction.application_id ?? "",
+    interaction_token: interaction.token ?? "",
+  };
+  const resp = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/admin.yml/dispatches`,
+    { method: "POST",
+      headers: { authorization: `Bearer ${env.GH_TOKEN}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "hockeymotion-discord-worker",
+        "content-type": "application/json" },
+      body: JSON.stringify({ ref: env.GH_REF || "main", inputs }) });
+  if (!resp.ok) {
+    const detail = (await resp.text()).slice(0, 200);
+    return { content: `❌ 管理者ジョブの起動に失敗しました (GitHub API ${resp.status}) ${detail}` };
+  }
+  const label = { add: "追加", edit: "編集", delete: "削除" }[action];
+  return { content: `🛠️ プロ動画の${label}を実行中です（数十秒かかります）…` };
 }
 
 function handleComponent(env, interaction, ctx) {
@@ -451,6 +446,12 @@ function handleComponent(env, interaction, ctx) {
       ["title", "タイトル"], ["url", "動画URL"],
       ["genre", "ジャンル (skate/handling/skate_handling/shooting/passing)"],
       ["description", "説明", 2, false]]);
+    if (id === "admin:edit") return modal("admin:edit:modal", "プロ動画編集（空欄は現状維持）", [
+      ["id", "編集するプロ動画のid（一覧で確認）"],
+      ["title", "タイトル（空欄=現状維持）", 1, false],
+      ["url", "動画URL（空欄=現状維持）", 1, false],
+      ["genre", "ジャンル skate/handling等（空欄=現状維持）", 1, false],
+      ["description", "説明（空欄=現状維持）", 2, false]]);
     if (id === "admin:delete") return modal("admin:delete:modal", "プロ動画削除",
       [["id", "削除するプロ動画のid"]]);
   }
@@ -460,10 +461,11 @@ function handleComponent(env, interaction, ctx) {
 function handleModal(env, interaction, ctx) {
   const id = String(interaction.data?.custom_id ?? "");
   if (!isAdmin(env, interaction)) return ephemeral("管理者だけが使えます。");
-  if (id === "admin:add:modal")
-    return deferredWork(ctx, interaction, () => adminAdd(env, interaction));
-  if (id === "admin:delete:modal")
-    return deferredWork(ctx, interaction, () => adminDelete(env, interaction));
+  const action = { "admin:add:modal": "add", "admin:edit:modal": "edit",
+                   "admin:delete:modal": "delete" }[id];
+  if (action)
+    return deferredWork(ctx, interaction,
+      () => dispatchAdmin(env, interaction, action));
   return ephemeral("未対応のフォームです。");
 }
 
