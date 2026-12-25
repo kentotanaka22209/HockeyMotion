@@ -202,6 +202,26 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                     i=j
             for i in range(n):
                 filled[i][key]=[float(xy[i][0]),float(xy[i][1]),filled[i][key][2]]
+    # Velocity clamp: a landmark cannot teleport faster than a
+    # body-scaled step per frame. Sustained fast motion (wrist in a
+    # shot) gets a generous cap; torso keys are slow by anatomy.
+    # Clamping toward the previous point (not deleting) preserves
+    # direction while removing identity-swap jumps that survived
+    # median spike rejection.
+    for key in pose_keys:
+        factor = 1.2 if key in WRIST_KEYS else 0.5 if key in TORSO_KEYS else 0.8
+        max_step = max(15.0, factor * torso_px)
+        prev = None
+        for i in range(n):
+            xy = np.array(filled[i][key][:2], dtype=np.float64)
+            if prev is not None:
+                step = xy - prev
+                dist = float(np.linalg.norm(step))
+                if dist > max_step:
+                    xy = prev + step * (max_step / dist)
+                    filled[i][key] = [float(xy[0]), float(xy[1]),
+                                      filled[i][key][2]]
+            prev = xy
     # Zero-phase smoothing per key (positions only; visibility kept).
     # Confidence blend: keys seen poorly get a lower cutoff (stronger
     # smoothing) so jitter from half-trusted landmarks is damped more.

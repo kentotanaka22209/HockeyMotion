@@ -68,6 +68,8 @@ _BEARER_RE = re.compile(r"(?i)\b(Bot|Bearer)\s+[A-Za-z0-9._-]{16,}")
 # Google/Gemini API keys and generic key=... query params in errors.
 _GOOGLE_KEY_RE = re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b")
 _KEY_PARAM_RE = re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|token)=[^&\s]+")
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
+_SK_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")
 
 
 def redact(text) -> str:
@@ -77,6 +79,8 @@ def redact(text) -> str:
     s = _BEARER_RE.sub(r"\1 [token]", s)
     s = _GOOGLE_KEY_RE.sub("[token]", s)
     s = _KEY_PARAM_RE.sub(r"\1=[token]", s)
+    s = _JWT_RE.sub("[token]", s)
+    s = _SK_RE.sub("[token]", s)
     return _TOKEN_RE.sub("[token]", s)
 
 

@@ -292,6 +292,31 @@ COMMANDS = [
         "type": 1,
     },
     {
+        "name": "sessions",
+        "description": "直近7セッション（日別）の本数・平均・ベスト（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "peak",
+        "description": "ベストセッション・最多セッション・最高の1本（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "volume",
+        "description": "直近4週の練習量（本数と平均）を見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "recovery",
+        "description": "最終記録からの間隔と休み方の目安（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "distribution",
+        "description": "自分のスコア分布（点数帯ヒストグラム・中央値）（自分だけ表示）",
+        "type": 1,
+    },
+    {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
         "type": 1,
