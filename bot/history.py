@@ -50,6 +50,8 @@ def make_entry(doc: Dict, message_url: Optional[str] = None,
         "summary": {k: doc["summary"].get(k) for k in
                     ("look_up_ratio", "avg_knee_angle", "dribble_hz",
                      "weight_transfer_vel", "quick_release_ms")},
+        # Shooting-mode metrics (None for non-shooting analyses).
+        "shooting": doc.get("shooting"),
         "message_url": message_url,
         "user_id": user_id or None,
         # Source clip info so the 🔁 L/R mirror button can re-analyze.

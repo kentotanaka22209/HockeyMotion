@@ -17,6 +17,8 @@ from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
+import accuracy
+
 ROOT = Path(__file__).resolve().parent.parent
 SHARED = ROOT / "shared"
 PRO_DIR = SHARED / "pro_library"
@@ -202,55 +204,11 @@ def extract_poses_focus(video_path: Path, focus: str = "center"):
     cap.release()
     if detected < 4:
         raise LowDetectionError(detected, len(raw))
-    # Low-confidence landmarks (visibility<0.5) are treated as missing
-    # per-key and linearly interpolated between confident frames.
-    for key in B.POSE_KEYS:
-        good = [i for i, p in enumerate(raw)
-                if p is not None and p[key][2] >= 0.5]
-        if not good:
-            continue
-        for i, p in enumerate(raw):
-            if p is None or p[key][2] >= 0.5:
-                continue
-            pi = max([v for v in good if v < i], default=None)
-            ni = min([v for v in good if v > i], default=None)
-            if pi is None:
-                p[key] = [raw[ni][key][0], raw[ni][key][1], p[key][2]]
-            elif ni is None:
-                p[key] = [raw[pi][key][0], raw[pi][key][1], p[key][2]]
-            else:
-                a = (i - pi) / (ni - pi)
-                p[key] = [raw[pi][key][0] * (1 - a) + raw[ni][key][0] * a,
-                          raw[pi][key][1] * (1 - a) + raw[ni][key][1] * a,
-                          p[key][2]]
-    # interpolate missing + EMA smooth (same approach as build_pro_library)
-    valid = [i for i, p in enumerate(raw) if p is not None]
-    filled = []
-    for i in range(len(raw)):
-        if raw[i] is not None:
-            filled.append(raw[i]); continue
-        pi = max([v for v in valid if v < i], default=None)
-        ni = min([v for v in valid if v > i], default=None)
-        if pi is None:
-            filled.append({k: list(v) for k, v in raw[ni].items()})
-        elif ni is None:
-            filled.append({k: list(v) for k, v in raw[pi].items()})
-        else:
-            a = (i - pi) / (ni - pi)
-            filled.append({k: [raw[pi][k][0] * (1 - a) + raw[ni][k][0] * a,
-                               raw[pi][k][1] * (1 - a) + raw[ni][k][1] * a,
-                               max(0.25, raw[pi][k][2] * (1 - a) + raw[ni][k][2] * a)]
-                           for k in B.POSE_KEYS})
-    smoothed = []
-    for i, pose in enumerate(filled):
-        if i == 0:
-            smoothed.append({k: [round(v[0], 2), round(v[1], 2), round(v[2], 3)] for k, v in pose.items()})
-        else:
-            prev = smoothed[-1]
-            smoothed.append({k: [round(prev[k][0] * 0.55 + pose[k][0] * 0.45, 2),
-                                 round(prev[k][1] * 0.55 + pose[k][1] * 0.45, 2),
-                                 round(pose[k][2], 3)] for k in B.POSE_KEYS})
-    # interpolate 3D knee angles
+    # Confidence-aware fill + zero-phase filtering (torso 8Hz /
+    # limbs 10Hz / wrists 12Hz). Replaces causal EMA: no lag, so
+    # release timing and peaks stay where they happened.
+    smoothed = accuracy.refine_poses(raw, B.POSE_KEYS, fps)
+    # interpolate 3D knee angles, then zero-phase smooth
     vk = [i for i, v in enumerate(raw_k3) if v is not None]
     knees: List[Optional[Tuple[float, float]]] = []
     for i in range(len(raw)):
@@ -265,14 +223,14 @@ def extract_poses_focus(video_path: Path, focus: str = "center"):
                 kv = (raw_k3[pi][0] * (1 - a) + raw_k3[ni][0] * a,
                       raw_k3[pi][1] * (1 - a) + raw_k3[ni][1] * a)
         knees.append(kv)
-    # EMA-smooth 3D knee angles (alpha 0.45, same as pose smoothing)
-    ema = None; knees_smooth = []
-    for kv in knees:
-        if kv is None:
-            knees_smooth.append(None); continue
-        ema = kv if ema is None else (
-            ema[0] * 0.55 + kv[0] * 0.45, ema[1] * 0.55 + kv[1] * 0.45)
-        knees_smooth.append(ema)
+    if vk:
+        kl = accuracy.smooth_scalar_series(
+            [k[0] if k else None for k in knees], fps)
+        kr = accuracy.smooth_scalar_series(
+            [k[1] if k else None for k in knees], fps)
+        knees_smooth = [(kl[i], kr[i]) for i in range(len(knees))]
+    else:
+        knees_smooth = knees
     return smoothed, knees_smooth, frames_bgr, w, h, fps, detected
 
 
@@ -477,6 +435,17 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
     base_hand = hand if hand in ("left", "right") else "right"
     handed = ("left" if base_hand == "right" else "right") if mirror else base_hand
     tracks = B.estimate_stick_and_puck(poses, frames_bgr, "ice_black", handed, w, h)
+    # Classical-CV puck tracking in the blade ROI; on success it
+    # overrides the geometric puck estimate frame by frame. Any
+    # failure keeps the estimate — analysis never dies on the puck.
+    puck_track = None
+    try:
+        puck_track = accuracy.detect_puck_track(frames_bgr, poses, tracks)
+    except Exception:
+        puck_track = None
+    if puck_track:
+        for tr, pt in zip(tracks, puck_track["points"]):
+            tr["puck"] = [pt["x"], pt["y"], pt["conf"]]
     genre = drill if drill in GENRES else (
         TECHNIQUE_GENRE.get(drill) if drill in TECHNIQUES else "auto")
     if drill in TECHNIQUES:
@@ -499,6 +468,20 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
     doc["meta"]["mirror"] = bool(mirror)
     doc["meta"]["hand"] = handed
     doc["meta"]["detection_rate"] = round(rate, 3)
+    doc["meta"]["puck_detection_rate"] = (
+        puck_track["rate"] if puck_track else None)
+    # Shooting mode: dedicated metrics when the user picked the
+    # shooting genre or the clip classified as a shot.
+    shooting = None
+    if genre == "shooting" or technique in ("wrist_shot", "slap_shot"):
+        try:
+            shooting = accuracy.shooting_metrics(poses, tracks, fps, handed)
+        except Exception:
+            shooting = None
+    if shooting:
+        doc["shooting"] = shooting
+        for k, v in shooting.items():
+            doc["summary"][f"shoot_{k}"] = v
     pro_doc, pro_video = load_pro(technique)
     if pro_doc is not None:
         amap, dist = dtw_align(doc, pro_doc)
@@ -522,4 +505,5 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             "detected": detected, "frame_count": len(poses),
             "detection_rate": rate, "mirror": bool(mirror),
             "technique": technique, "genre": genre, "hand": handed,
+            "shooting": shooting, "puck_track": puck_track,
             "fps": fps, "duration_sec": round(len(poses) / fps, 1) if fps else None}

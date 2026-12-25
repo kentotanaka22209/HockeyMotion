@@ -141,7 +141,8 @@ def capture_memo(result: Dict) -> str:
 
 
 def result_embed(overall: int, is_pb: bool, prev_best, cues: str,
-                 top_fix: str, capture: str = "") -> Dict:
+                 top_fix: str, capture: str = "",
+                 shooting: str = "") -> Dict:
     if prev_best is None:
         best_text = "初記録"
     else:
@@ -156,8 +157,10 @@ def result_embed(overall: int, is_pb: bool, prev_best, cues: str,
             {"name": "今回", "value": f"**{overall}点**", "inline": True},
             {"name": "自己ベスト比", "value": best_text, "inline": True},
             {"name": "最優先改善", "value": top_fix[:200], "inline": True},
-        ] + ([{"name": "📷 撮影条件", "value": capture[:200],
-               "inline": False}] if capture else []),
+        ] + ([{"name": "🥅 シュート指標", "value": shooting[:500],
+               "inline": False}] if shooting else [])
+        + ([{"name": "📷 撮影条件", "value": capture[:200],
+             "inline": False}] if capture else []),
     }
 
 
@@ -306,9 +309,13 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
     axis = drills.weakest_axis(result["doc"])
     top_fix = (f"{drills.AXIS_LABELS[axis]}"
                f"（{result['doc']['scores']['axes'][axis]}点）")
+    import accuracy
+    shoot_text = accuracy.shooting_text(result.get("shooting"))
     embed = result_embed(overall, is_pb,
                          prev_best["overall"] if prev_best else None,
-                         cues, top_fix, capture=capture_memo(result))
+                         cues, top_fix, capture=capture_memo(result),
+                         shooting=shoot_text.replace(
+                             "🥅 **シュート指標** ", ""))
     source = None
     if args.video_url:
         source = {"video_url": args.video_url,
@@ -346,6 +353,10 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                         "detection_rate": round(result["detection_rate"], 3),
                         "mirror": mirror, "hand": result.get("hand"),
                         "pro_available": result.get("pro_available", True),
+                        "shooting": result.get("shooting"),
+                        "puck_detection_rate": (
+                            result["puck_track"]["rate"]
+                            if result.get("puck_track") else None),
                         "duration_sec": result.get("duration_sec")},
             "_entry": entry, "_entries": entries,
             "_hist_path": hist_path, "_doc": result["doc"]}

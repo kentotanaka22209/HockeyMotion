@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from pipeline import B, RULES
+import accuracy
 
 BONES = [("l_shoulder", "r_shoulder"), ("l_shoulder", "l_elbow"), ("l_elbow", "l_wrist"),
          ("r_shoulder", "r_elbow"), ("r_elbow", "r_wrist"), ("l_shoulder", "l_hip"),
@@ -83,6 +84,14 @@ def overlay_video(result: Dict, dst: Path) -> Path:
         img = bgr.copy()
         fr = doc["frames"][min(i, len(doc["frames"]) - 1)]
         _draw_skeleton(img, fr, CYAN)
+        if doc["meta"].get("puck_detection_rate"):
+            # Detected puck trail (last ~0.5s), fading polyline.
+            trail = [doc["frames"][j]["tracks_px"]["puck"][:2]
+                     for j in range(max(0, i - 14), i + 1)
+                     if "puck" in doc["frames"][j].get("tracks_px", {})]
+            for a, b in zip(trail, trail[1:]):
+                cv2.line(img, (int(a[0]), int(a[1])),
+                         (int(b[0]), int(b[1])), GREEN, 2, cv2.LINE_AA)
         head_down = fr["metrics"]["head_down"]
         label = "HEAD DOWN" if head_down else "LOOK UP"
         col = RED if head_down else GREEN
@@ -291,17 +300,33 @@ def score_card(result: Dict, dst: Path, best: Optional[Dict] = None) -> Path:
 
     # Metric table with row dividers.
     x0 = 880
-    d.text((x0, 118), "指標（自分 / プロ）" if pro else "指標（自分）",
-           font=_font(24), fill=white)
-    for j, key in enumerate(METRIC_ROWS):
+    shooting = doc.get("shooting")
+    if not shooting:
+        d.text((x0, 118), "指標（自分 / プロ）" if pro else "指標（自分）",
+               font=_font(24), fill=white)
+    if shooting:
+        rows = [(label, fmt.format(shooting[key]) +
+                 (f" (±{shooting['peak_wrist_speed_err_pct']}%)"
+                  if key == "peak_wrist_speed_tl_s" else ""))
+                for key, label, fmt in accuracy.SHOOTING_LABELS
+                if key in shooting]
+        rows.append(("ヘッドアップ率",
+                     f"{doc['summary']['look_up_ratio'] * 100:.0f}%"))
+        rows.append(("平均膝角", f"{doc['summary']['avg_knee_angle']:.0f}°"))
+        d.text((x0, 118), "シュート指標", font=_font(24), fill=white)
+    else:
+        rows = [(RULES["metric_labels"].get(key, {}).get("label", key),
+                 _fmt_metric(key, doc['summary'][key]) + (
+                     f" / {_fmt_metric(key, pro['summary'][key])}"
+                     if pro else ""))
+                for key in METRIC_ROWS]
+    for j, (lab, value) in enumerate(rows):
         y = 158 + j * 59
         if j:
             d.line([x0, y - 8, 1136, y - 8], fill=(30, 41, 59), width=1)
-        lab = RULES["metric_labels"].get(key, {}).get("label", key)
-        d.text((x0, y), lab, font=_font(21), fill=gray)
-        value = _fmt_metric(key, doc['summary'][key]) + (
-            f" / {_fmt_metric(key, pro['summary'][key])}" if pro else "")
-        d.text((x0, y + 26), value, font=_font(24), fill=white)
+        d.text((x0, y), lab, font=_fit_font(d, lab, 256, 21), fill=gray)
+        d.text((x0, y + 26), value, font=_fit_font(d, value, 256, 24),
+               fill=white)
     img.save(dst)
     return dst
 
@@ -331,6 +356,9 @@ def coaching_cues(result: Dict, best: Optional[Dict] = None) -> str:
     else:
         lines.append(f"ヘッドアップ率 {doc['summary']['look_up_ratio'] * 100:.0f}% / "
                      f"平均膝角 {doc['summary']['avg_knee_angle']:.0f}°")
+    shoot_line = accuracy.shooting_text(doc.get("shooting"))
+    if shoot_line:
+        lines.append(shoot_line)
     warns = [x for x in result.get("diffs", []) if x["severity"] in ("warn", "bad") and x["message"]]
     goods = [x for x in result.get("diffs", []) if x["severity"] == "good"]
     if warns:
