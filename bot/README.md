@@ -199,6 +199,7 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
 | Worker var | `PRIVATE_CATEGORY_ID` | プライベートチャンネルを作るカテゴリID |
 | Worker var | `SHARE_CHANNEL_ID` | 「全体に共有」の投稿先チャンネルID |
 | Worker var | `ADMIN_USER_ID` | 管理者のDiscordユーザーID |
+| Worker var | `VERIFIED_ROLE_ID` | 認証ボタンで付与する認証済みロールID（Botにロールの管理権限が必要） |
 | GitHub PAT | `GH_TOKEN` | Actions: Read and write のみでよい（manifest更新はActions側GITHUB_TOKEN） |
 
 Botには「チャンネルの管理」「メッセージの送信」等の権限が必要。
@@ -363,3 +364,19 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
 - **チャンネル別パネル**: `bot/post_panels.py --kind home|form_inbox|match_iq|growth_log|admin`
   で各チャンネル専用の案内パネルを投稿できる。**パネル再投稿が必要**
   （旧パネルは削除してから新パネルを投稿する）。
+
+## 入室認証（ロール付与）
+
+- **認証パネル**: `bot/post_panels.py --kind verify <channel_id>` で
+  認証チャンネルに「✅ 認証する」ボタン付きパネルを投稿する。
+  押すとWorkerがDiscord RESTで認証済みロール（Worker変数
+  `VERIFIED_ROLE_ID`）を付与し、ephemeralで完了を返す。
+  すでに付与済みの場合はAPIを呼ばず「認証済み」と返す。
+- **前提**: Botに「ロールの管理」権限が必要で、Botのロールが
+  認証ロールより上にないと付与が403で失敗する（その旨を
+  ephemeralで案内する）。`VERIFIED_ROLE_ID` 未設定時も設定不足を
+  案内するだけで落ちない。
+- **チャンネル権限**: 認証前は認証チャンネルだけ見え、認証後に
+  全チャンネルが見える形は、サーバー側のチャンネル権限上書き
+  （@everyoneは閲覧拒否、認証ロールは許可）で作る。荒らし防止の
+  送信可否もチャンネルごとに同様に設定する。

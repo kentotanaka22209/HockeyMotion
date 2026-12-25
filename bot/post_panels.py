@@ -3,11 +3,17 @@
 Usage:
   DISCORD_TOKEN=... python post_panels.py --kind form_inbox <channel_id>
   DISCORD_TOKEN=... python post_panels.py --kind home <channel_id>
+  DISCORD_TOKEN=... python post_panels.py --kind verify <channel_id>
   PANEL_KIND=match_iq PANEL_CHANNEL_IDS=111 DISCORD_TOKEN=... \
       python post_panels.py
 
-Kinds: home / form_inbox / match_iq / growth_log / admin
+Kinds: home / form_inbox / match_iq / growth_log / admin / verify
 (default: form_inbox, for backward compatibility).
+
+The verify panel is the entry gate: its button (panel:verify, handled
+by worker/index.js) grants the VERIFIED_ROLE_ID role, which channel
+permission overwrites use to reveal the rest of the server. The Bot
+needs the Manage Roles permission and a role above the verified role.
 
 Channel layout: form-inbox and home are reception only -- the panel
 there is just the "create a private channel" button, with no genre
@@ -114,6 +120,19 @@ PANELS = {
         "Colabで精密解析する動画の置き場です。\n\n"
         "通常の解析は🎯-form-inbox から自分専用チャンネルを"
         "作って、その中で `/analyze`。"),
+    "verify": _panel(
+        "✅ 認証 — まずここで認証しよう",
+        "Hockey Lab へようこそ！荒らし防止のため、認証が済むまで"
+        "他のチャンネルは見えません。\n\n"
+        "**下の「✅ 認証する」ボタンを押すだけ**で認証が完了し、"
+        "全チャンネルが見えるようになります。\n\n"
+        "・動画の解析は自分専用チャンネルの中で行います"
+        "（🎯-form-inbox のボタンから作成）\n"
+        "・他の人の結果や記録を荒らす行為は禁止です\n"
+        "・困ったら `/help` で使い方が見られます\n\n"
+        "すでに認証済みの人は、押しても「認証済み」と"
+        "表示されるだけなので大丈夫です。",
+        [_button("panel:verify", "✅ 認証する", 3)]),
 }
 
 # Backward compatibility: the old single panel was the form-inbox one.
