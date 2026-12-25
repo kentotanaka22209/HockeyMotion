@@ -660,3 +660,148 @@ class ProFallbackTest(unittest.TestCase):
         self.assertFalse(run_job.is_first_user(entries, "u1"))
         self.assertFalse(run_job.is_first_user(entries, ""))
         self.assertIn("3ステップ", run_job.FIRST_TIME_GUIDE)
+
+
+class AccuracyTest(unittest.TestCase):
+    """Zero-phase filter / shooting metrics / puck / perturbation."""
+
+    def _synth(self, tech="stickhandling", bend_knees=True):
+        import pipeline
+        poses = [pipeline.B.synth_athletic_pose(i, 90, 854, 480, tech,
+                                               "right")
+                 for i in range(90)]
+        if bend_knees:
+            for p in poses:
+                for side in ("l", "r"):
+                    p[f"{side}_knee"][0] += 45  # athletic knee bend
+        return poses
+
+    def _score(self, poses, tracks=None, tech="stickhandling"):
+        import numpy as np
+        import pipeline
+        frames = [np.full((480, 854, 3), 200, np.uint8) for _ in poses]
+        tracks = tracks or pipeline.B.estimate_stick_and_puck(
+            poses, frames, "ice_black", "right", 854, 480)
+        spec = {"id": "t", "title": "t", "surface": "ice",
+                "surface_preset": "ice_black", "technique": tech,
+                "camera_angle": "front", "handedness": "right",
+                "attribution": "t"}
+        doc = pipeline.B.build_hymotion_json(
+            spec, poses, [None] * len(poses), tracks, 854, 480, 30.0,
+            pipeline.RULES)
+        return doc, tracks
+
+    def test_zero_phase_no_lag_and_denoises(self):
+        import numpy as np
+        import accuracy
+        t = np.arange(90)
+        clean = 200 + 80 * np.exp(-((t - 45) ** 2) / (2 * 6.0 ** 2))
+        rng = np.random.default_rng(3)
+        noisy = clean + rng.normal(0, 4, 90)
+        sm = accuracy.zero_phase_filter(noisy, 30.0, 8.0)
+        # Peak stays at the same frame (causal EMA would shift it).
+        self.assertLessEqual(abs(int(np.argmax(sm))
+                                 - int(np.argmax(clean))), 1)
+        self.assertLess(float(np.std(sm - clean)),
+                        float(np.std(noisy - clean)) * 0.75)
+
+    def test_noise_perturbation_score_stable(self):
+        import numpy as np
+        import accuracy
+        import pipeline
+        poses = self._synth()
+        base, tracks = self._score(poses)
+        rng = np.random.default_rng(7)
+        noisy = [{k: [v[0] + rng.normal(0, 2), v[1] + rng.normal(0, 2),
+                      v[2]] for k, v in p.items()} for p in poses]
+        refined = accuracy.refine_poses(noisy, pipeline.B.POSE_KEYS, 30.0)
+        doc, _ = self._score(refined, tracks)
+        self.assertLessEqual(
+            abs(doc["scores"]["overall"] - base["scores"]["overall"]), 3)
+        for axis in base["scores"]["axes"]:
+            self.assertLessEqual(
+                abs(doc["scores"]["axes"][axis]
+                    - base["scores"]["axes"][axis]), 5, axis)
+
+    def test_straight_knees_drop_stance_axis(self):
+        import copy
+        poses = self._synth()
+        base, tracks = self._score(poses)
+        straight = copy.deepcopy(poses)
+        for p in straight:
+            for side in ("l", "r"):
+                p[f"{side}_knee"][0] -= 45  # undo the bend
+        doc, _ = self._score(straight, tracks)
+        self.assertGreater(doc["summary"]["avg_knee_angle"],
+                           base["summary"]["avg_knee_angle"] + 30)
+        self.assertLess(doc["scores"]["axes"]["stance"],
+                        base["scores"]["axes"]["stance"] - 20)
+
+    def test_low_confidence_landmark_interpolated(self):
+        import accuracy
+        import pipeline
+        poses = self._synth()
+        for i in range(40, 50):  # wrist occluded + garbage position
+            poses[i]["r_wrist"] = [0.0, 0.0, 0.2]
+        refined = accuracy.refine_poses(poses, pipeline.B.POSE_KEYS, 30.0)
+        mid = refined[45]["r_wrist"]
+        self.assertGreater(mid[0], 100)  # interpolated, not 0
+        self.assertGreater(mid[1], 100)
+
+    def test_shooting_metrics_and_text(self):
+        import numpy as np
+        import accuracy
+        import pipeline
+        poses = self._synth("wrist_shot", bend_knees=False)
+        frames = [np.full((480, 854, 3), 200, np.uint8) for _ in poses]
+        tracks = pipeline.B.estimate_stick_and_puck(
+            poses, frames, "ice_black", "right", 854, 480)
+        m = accuracy.shooting_metrics(poses, tracks, 30.0, "right")
+        self.assertIsNotNone(m)
+        for key in ("release_time_ms", "weight_transfer_ratio",
+                    "shaft_angle_release_deg", "follow_through_deg",
+                    "peak_wrist_speed_tl_s",
+                    "peak_wrist_speed_err_pct"):
+            self.assertIn(key, m)
+        self.assertGreater(m["peak_wrist_speed_tl_s"], 0)
+        self.assertIn("シュート指標", accuracy.shooting_text(m))
+        self.assertEqual(accuracy.shooting_text(None), "")
+
+    def test_puck_track_synthetic_and_blank_fallback(self):
+        import cv2
+        import numpy as np
+        import accuracy
+        poses = [self._synth()[45] for _ in range(60)]
+        frames, tracks = [], []
+        for i in range(60):
+            x = 400 + i * 3
+            f = np.full((480, 854, 3), 220, np.uint8)
+            cv2.circle(f, (x, 400), 11, (10, 10, 10), -1)
+            frames.append(f)
+            tracks.append({
+                "stick_top": [x - 60, 200, 0.8],
+                "stick_mid": [x - 30, 300, 0.8],
+                "blade_heel": [x - 15, 395, 0.8],
+                "blade_toe": [x + 15, 398, 0.8],
+                "puck": [x, 400, 0.6]})
+        track = accuracy.detect_puck_track(frames, poses, tracks)
+        self.assertIsNotNone(track)
+        self.assertGreaterEqual(track["rate"], 0.8)
+        self.assertAlmostEqual(track["points"][-1]["x"], 400 + 59 * 3,
+                               delta=6)
+        blank = [np.full((480, 854, 3), 220, np.uint8) for _ in range(60)]
+        self.assertIsNone(accuracy.detect_puck_track(blank, poses, tracks))
+
+    def test_shooting_in_embed_and_history(self):
+        import history
+        import run_job
+        embed = run_job.result_embed(80, False, None, "cues", "視野",
+                                     shooting="リリース時間 300ms")
+        names = [f["name"] for f in embed["fields"]]
+        self.assertIn("🥅 シュート指標", names)
+        doc = {"meta": {"technique": "wrist_shot", "genre": "shooting"},
+               "scores": {"overall": 80, "axes": {}},
+               "summary": {},
+               "shooting": {"release_time_ms": 300}}
+        entry = history.make_entry(doc, user_id="u1")
+        self.assertEqual(entry["shooting"]["release_time_ms"], 300)
