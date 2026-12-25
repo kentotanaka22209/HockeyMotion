@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Dict, Tuple
+from urllib.parse import quote_plus
 
 AXIS_LABELS = {"stance": "姿勢・膝", "rom_power": "可動・移動", "vision": "視野",
                "tempo_release": "テンポ・リリース", "stability": "安定性・対称性"}
@@ -61,6 +62,58 @@ GENERIC = {
 }
 
 
+# YouTube search terms per technique x weakest axis, for the
+# "🎯 次のドリル動画" link appended to every analysis result.
+VIDEO_QUERIES: Dict[str, Dict[str, str]] = {
+    "forward_stride": {
+        "stance": "hockey skating low stance knee bend drill",
+        "rom_power": "hockey stride push off extension drill",
+        "vision": "hockey skating head up drill",
+        "tempo_release": "hockey quick recovery stride drill",
+        "stability": "hockey single leg balance skating drill"},
+    "crossover": {
+        "stance": "hockey crossover low stance drill",
+        "rom_power": "hockey crossover power push drill",
+        "vision": "hockey crossover head up drill",
+        "tempo_release": "hockey quick crossover drill",
+        "stability": "hockey edge control balance drill"},
+    "stickhandling": {
+        "stance": "hockey stickhandling low stance drill",
+        "rom_power": "hockey wide stickhandling reach drill",
+        "vision": "hockey stickhandling head up drill",
+        "tempo_release": "hockey quick hands stickhandling drill",
+        "stability": "hockey backhand stickhandling drill"},
+    "wrist_shot": {
+        "stance": "hockey wrist shot weight transfer drill",
+        "rom_power": "hockey wrist shot top hand pull drill",
+        "vision": "hockey shooting head up target drill",
+        "tempo_release": "hockey quick release wrist shot drill",
+        "stability": "hockey shot follow through balance drill"},
+    "slap_shot": {
+        "stance": "hockey slap shot stance drill",
+        "rom_power": "hockey slap shot power weight transfer drill",
+        "vision": "hockey slap shot accuracy drill",
+        "tempo_release": "hockey slap shot swing speed drill",
+        "stability": "hockey slap shot balance drill"},
+    "sweep_pass": {
+        "stance": "hockey sweep pass technique drill",
+        "rom_power": "hockey hard pass power drill",
+        "vision": "hockey passing head up drill",
+        "tempo_release": "hockey quick touch passing drill",
+        "stability": "hockey backhand pass drill"},
+}
+GENERIC_VIDEO_QUERY = "ice hockey training drill"
+
+
+def drill_video_url(doc: Dict) -> str:
+    """YouTube search URL for the weakest axis of this result."""
+    tech = doc["meta"]["technique"]
+    axis = weakest_axis(doc)
+    query = VIDEO_QUERIES.get(tech, {}).get(axis, GENERIC_VIDEO_QUERY)
+    return ("https://www.youtube.com/results?search_query="
+            + quote_plus(query))
+
+
 def weakest_axis(doc: Dict) -> str:
     axes = doc["scores"]["axes"]
     return min(axes, key=lambda a: axes[a])
@@ -74,4 +127,6 @@ def drill_text(doc: Dict) -> str:
     score = doc["scores"]["axes"][axis]
     lines = [f"🎯 **今週直す1点: {AXIS_LABELS[axis]}（{score}点）** — {cue}"]
     lines += [f"- ドリル{i}: {d}" for i, d in enumerate(drills, 1)]
+    lines.append(f"- 🎬 [次のドリル動画を探す]({drill_video_url(doc)})"
+                 "（YouTube検索）")
     return "\n".join(lines)

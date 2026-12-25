@@ -82,6 +82,16 @@ COMMANDS = [
         ],
     },
     {
+        "name": "leaderboard",
+        "description": "全員の種目別ベストTOP5（自分だけ表示）",
+        "type": 1,
+        "options": [
+            {"name": "drill", "description": "種目（省略で全種目）",
+             "type": 3, "required": False,
+             "choices": [c for c in DRILL_CHOICES if c["value"] != "auto"]},
+        ],
+    },
+    {
         "name": "pro",
         "description": "プロお手本ライブラリを見る",
         "type": 1,

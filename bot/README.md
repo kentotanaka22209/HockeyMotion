@@ -1,6 +1,6 @@
 # HockeyMotion Discord Bot
 
-自分専用のホッケー動作解析Bot。動画を投げると骨格オーバーレイ動画・プロ比較動画・
+ホッケー動作解析Bot（複数人利用可、結果はプライベートが既定）。動画を投げると骨格オーバーレイ動画・プロ比較動画・
 スコアカード・改善キュー・数値JSON（.hymotion.json v2）をスレッドに返す。
 
 ## コマンド
@@ -14,13 +14,15 @@
 | `/mystats` | 自分の解析数・種目別ベスト・直近推移（自分だけ表示） |
 | `/quiz` | 戦術IQクイズ4択（`bot/quiz.json` 20問、Worker即判定＋解説） |
 | `/pb` `/pro` | 自己ベストTOP5 / プロお手本ライブラリ |
+| `/leaderboard [drill]` | 全員の種目別ベストTOP5（ユーザーごとの最高点、結果リンクは出さない、自分だけ表示） |
+| `/admin` | 管理者パネル（プロ動画追加/編集/削除・統計、管理者のみ） |
 
 解析結果のボタン: 📩DMに送る / 🌐全体に共有 / 🔁L/R反転で再解析 / 📊成長グラフ
 （グラフは `graph.yml` + `bot/graph_job.py` が本人の推移PNGをスレッドへ投稿）。
 
 解析は最大15秒・720p・30fpsに正規化してMediaPipe Poseで骨格抽出、
 `shared/rules/biomechanics_rules.json` と `shared/pro_library/` のプロテンプレートで
-DTW同期・採点する（アプリと同じ計算）。履歴はSQLiteに数値のみ保存し、自己ベスト比を表示。
+DTW同期・採点する（アプリと同じ計算）。履歴は `bot/data/history.json` に数値のみ保存し、自己ベスト比を表示。
 
 ## セットアップ（OCI Always Free想定）
 
@@ -100,8 +102,8 @@ Discord /analyze
   Actions実行画面から見える可能性がある（有効期限15分、その間はBot名義で
   元メッセージ編集・フォローアップ投稿が可能な値）。気になる場合は
   リポジトリをprivateにするか、暗号化して渡す改修を検討
-- 履歴DB（自己ベスト比）はActions cacheで引き継ぐベストエフォート。
-  キャッシュが消えると自己ベスト比較だけリセットされる
+- 履歴は `bot/data/history.json` をActionsがコミットバックするので
+  キャッシュ消失で消えることはない（下記データ永続化参照）
 - 同時実行はconcurrencyで直列化（後から来た分はキュー待ち）
 
 ## ローカル実行（開発）
@@ -226,3 +228,36 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
   `node --test bot/tests/worker.test.mjs`（署名・ボタン・所有者検証のモック）と
   `python -m unittest discover -s bot/tests`（ゲート・Embed・フォールバック等、
   MediaPipe実解析なし）。
+
+## 改善バッチ5（2026-12-25）
+
+- **プライベートチャンネル自動整理**: `weekly.yml` が
+  `bot/cleanup_private.py` を実行。7日以上未使用の `private-*`
+  チャンネルはまず警告（チャンネル内投稿＋所有者へDM、topicに
+  `cleanup-warned:<日付>` を刻印）、次週も未使用ならDM後に削除する
+  2段階方式。警告後に使えば刻印は自動で外れる。いきなり消えることはない。
+  手動確認は `DISCORD_TOKEN=... python bot/cleanup_private.py --dry-run`。
+- **`/leaderboard [drill]`**: 全ユーザーの種目別ベストTOP5
+  （ユーザーごとの最高点のみ、🥇🥈🥉表示）。ephemeral表示で、
+  プライベート解析の結果リンクは出さないので共有範囲はスコアと日付だけ。
+- **🎬 次のドリル動画リンク**: 解析結果の弱点ドリル欄に、
+  最弱軸に合わせたYouTube検索リンクを自動付与（`bot/drills.py` の
+  `VIDEO_QUERIES`、種目×軸で検索語を切替）。
+- **Botプロフィール設定**: `DISCORD_TOKEN=... python bot/set_profile.py`
+  でBotのbio（190字）とアプリ説明（400字）をREST APIで更新。
+  `--dry-run` で送信前確認。ステータス（プレゼンス）文はGateway接続が
+  必要なためRESTでは設定できず、サーバーレス構成ではbioに集約している。
+
+## 権限・無料枠まとめ（最終）
+
+- **Bot権限**: チャンネルの管理（プライベート作成/削除・自動整理）、
+  メッセージ送信・埋め込み・添付、スレッド作成、メッセージ履歴の閲覧。
+  管理者権限は不要。MESSAGE CONTENT INTENTは常駐版（main.py）用で、
+  サーバーレス版はInteractionsのみで動く。
+- **無料枠**: Cloudflare Workers無料枠（10万req/日）＋公開リポジトリの
+  GitHub Actions（無料）＋Discord Bot（無料）で完全無料・クレカ不要。
+  課金しうるのは `GEMINI_API_KEY` を入れて `/iq`・`/match` を使う場合のみ
+  （Geminiにも無料枠あり）。1日の解析上限100件・1人1分1本の
+  クールダウンで無料枠を守っている。
+- **データ保護**: 上記「データ永続化」の通り、履歴・プロ動画・
+  バックアップはコード更新のアップロード対象から常に除外する。
