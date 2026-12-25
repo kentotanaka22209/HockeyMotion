@@ -83,6 +83,8 @@ COMMANDS = [
              "type": 3, "required": False, "choices": FOCUS_CHOICES},
             {"name": "hand", "description": "【任意】利き手。省略で右利き",
              "type": 3, "required": False, "choices": HAND_CHOICES},
+            {"name": "tags", "description": "【任意】あとで探す用タグ（例: 試合前,膝）/findで検索",
+             "type": 3, "required": False, "max_length": 120},
         ],
     },
     {
@@ -160,6 +162,22 @@ COMMANDS = [
              "type": 3, "required": False,
              "choices": [c for c in DRILL_CHOICES if c["value"] != "auto"]},
         ],
+    },
+    {
+        "name": "find",
+        "description": "自分の過去解析をタグ・種目・点数で検索（自分だけ表示）",
+        "type": 1,
+        "options": [
+            {"name": "query", "description": "【任意】タグ/種目名/日付(2026-12)等。省略で最新",
+             "type": 3, "required": False, "max_length": 80},
+            {"name": "min_score", "description": "【任意】この点数以上だけ",
+             "type": 10, "required": False, "min_value": 0, "max_value": 100},
+        ],
+    },
+    {
+        "name": "voice",
+        "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
+        "type": 1,
     },
     {
         "name": "match",

@@ -24,7 +24,8 @@ TECH_LABELS = {"forward_stride": "フォワードストライド", "crossover": 
 
 
 def _parse_ts(ts: str) -> datetime:
-    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def trend_stats(entries: List[Dict]) -> Dict:
@@ -56,7 +57,7 @@ def chart(entries: List[Dict], dst: Path) -> Path:
     for p in ((os.environ.get("HM_FONT_PATH") or ""),
               "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
               "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"):
-        if Path(p).exists():
+        if p and Path(p).is_file():
             font_manager.fontManager.addfont(p)
             plt.rcParams["font.family"] = font_manager.FontProperties(fname=p).get_name()
             break
@@ -97,6 +98,51 @@ def chart(entries: List[Dict], dst: Path) -> Path:
     return dst
 
 
+
+AXIS_LABELS = {"stance": "姿勢・膝", "rom_power": "可動・移動",
+               "vision": "視野", "tempo_release": "テンポ・リリース",
+               "stability": "安定・対称"}
+
+
+def weekly_insights(entries, now):
+    """Week-over-week delta, weakest axis, busiest weekday, next goal."""
+    def avg(rows):
+        return round(sum(e["overall"] for e in rows) / len(rows)) if rows else None
+    week = [e for e in entries if _parse_ts(e["ts"]) >= now - timedelta(days=7)]
+    prev = [e for e in entries
+            if now - timedelta(days=14) <= _parse_ts(e["ts"]) < now - timedelta(days=7)]
+    lines = []
+    if week and prev:
+        d = avg(week) - avg(prev)
+        lines.append(f"📊 前週比: 平均 {avg(prev)}点 → **{avg(week)}点**"
+                     f"（{d:+d}点・今週{len(week)}本/先週{len(prev)}本）")
+    elif week:
+        lines.append(f"📊 今週の平均: **{avg(week)}点**（{len(week)}本）")
+    axis_rows = [e for e in week if e.get("axes")]
+    if axis_rows:
+        means = {}
+        for ax in AXIS_LABELS:
+            vals = [e["axes"][ax] for e in axis_rows if e["axes"].get(ax) is not None]
+            if vals:
+                means[ax] = sum(vals) / len(vals)
+        weak, strong = min(means, key=means.get), max(means, key=means.get)
+        lines.append(f"🎯 今週の弱点軸: **{AXIS_LABELS[weak]}**（平均{means[weak]:.0f}点）"
+                     f" / 強み: {AXIS_LABELS[strong]}（{means[strong]:.0f}点）")
+        lines.append(f"📌 来週の目標: {AXIS_LABELS[weak]}を+5点"
+                     f"（{means[weak]:.0f}→{means[weak]+5:.0f}点）。"
+                     "解析前にその軸だけ意識して1本撮ろう")
+    if week:
+        from collections import Counter
+        wd = Counter(_parse_ts(e["ts"]).weekday() for e in week)
+        names = "月火水木金土日"
+        lines.append("🗓️ 曜日別: " + " ".join(
+            f"{names[d]}{wd.get(d, 0)}" for d in range(7)))
+        tags = Counter(t for e in week for t in (e.get("tags") or []))
+        if tags:
+            lines.append("🏷️ 今週のタグ: " + " ".join(
+                f"#{t}×{n}" for t, n in tags.most_common(5)))
+    return lines
+
 def summary_text(entries: List[Dict], now: datetime,
                  quiz_entries: List[Dict] = None,
                  opted_out_ids=None) -> str:
@@ -110,6 +156,7 @@ def summary_text(entries: List[Dict], now: datetime,
         if wrows:
             line += f" / 今週 {len(wrows)}本・最高 {max(e['overall'] for e in wrows)}点"
         lines.append(line)
+    lines.extend(weekly_insights(entries, now))
     if not week:
         lines.append("今週は解析なし。動画1本投げてみよう。")
     # Leaderboard snapshot: best score per technique across all users.

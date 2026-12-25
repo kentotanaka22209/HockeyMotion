@@ -415,7 +415,7 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                       getattr(args, "pro_filename", "") or "pro.mp4")}
     entry = hist.make_entry(result["doc"],
                             user_id=getattr(args, "user_id", "") or None,
-                            source=source)
+                            source=source, tags=getattr(args, "tags", ""))
     ref = f"{entry['id']}:{result['technique']}:{overall}"
     if getattr(args, "user_id", ""):
         ref += f":{args.user_id}"  # owner check in Worker
@@ -496,6 +496,7 @@ def parse_args(argv=None):
     p.add_argument("--start", default=env("JOB_START", ""))
     p.add_argument("--end", default=env("JOB_END", ""))
     p.add_argument("--focus", default=env("JOB_FOCUS", ""))
+    p.add_argument("--tags", default=env("JOB_TAGS", ""))
     p.add_argument("--hand", default=env("JOB_HAND", ""),
                    choices=["", "left", "right"],
                    help="利き手 left/right（省略で右利き）")

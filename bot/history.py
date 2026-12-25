@@ -24,9 +24,25 @@ def load(path: Path = DEFAULT_PATH) -> List[Dict]:
         path = LEGACY_PATH
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-        return data.get("entries", []) if isinstance(data, dict) else list(data)
+        rows = data.get("entries", []) if isinstance(data, dict) else list(data)
     except Exception:
         return []
+    # Drop malformed rows (hand-edited / partial writes) instead of
+    # crashing weekly/pb on a missing ts/technique/overall.
+    out = []
+    for e in rows if isinstance(rows, list) else []:
+        if not isinstance(e, dict):
+            continue
+        if not e.get("ts") or not e.get("technique"):
+            continue
+        try:
+            e = {**e, "overall": float(e["overall"])}
+            if e["overall"] == int(e["overall"]):
+                e["overall"] = int(e["overall"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        out.append(e)
+    return out
 
 
 def save(entries: List[Dict], path: Path = DEFAULT_PATH) -> Path:
@@ -37,9 +53,27 @@ def save(entries: List[Dict], path: Path = DEFAULT_PATH) -> Path:
     return path
 
 
+def parse_tags(raw) -> List[str]:
+    """Normalize user tags: split on comma/space/#, cap 8 tags x 24 chars,
+    strip mention/markdown chars so tags can never ping or break embeds."""
+    if isinstance(raw, (list, tuple)):
+        parts = [str(x) for x in raw]
+    else:
+        parts = str(raw or "").replace("#", " ").replace(",", " ").split()
+    out = []
+    for p in parts:
+        t = "".join(c for c in p.strip() if c not in "<>@`[]()|\\*_~").lower()[:24]
+        if t and t not in out:
+            out.append(t)
+        if len(out) >= 8:
+            break
+    return out
+
+
 def make_entry(doc: Dict, message_url: Optional[str] = None,
                user_id: Optional[str] = None,
-               source: Optional[Dict] = None) -> Dict:
+               source: Optional[Dict] = None,
+               tags=None) -> Dict:
     return {
         "id": uuid.uuid4().hex[:12],
         "genre": doc["meta"].get("genre", "auto"),
@@ -66,6 +100,7 @@ def make_entry(doc: Dict, message_url: Optional[str] = None,
         # Discord CDN URLs expire after a while; re-analysis may then fail
         # and the user re-uploads.
         "source": source or None,
+        "tags": parse_tags(tags),
     }
 
 
