@@ -15,11 +15,11 @@ git config user.name "hockeymotion-bot"
 git config user.email "bot@users.noreply.github.com"
 
 for path in "$@"; do
-  if [ "$path" = "bot/data/history.json" ]; then
+  if [ "$path" = "bot/data/history.json" ] || [ "$path" = "bot/data/quiz_scores.json" ]; then
     git fetch origin main --quiet || true
-    if git cat-file -e origin/main:bot/data/history.json 2>/dev/null; then
-      git show origin/main:bot/data/history.json > /tmp/history_remote.json
-      python3 bot/merge_history.py /tmp/history_remote.json bot/data/history.json
+    if git cat-file -e "origin/main:$path" 2>/dev/null; then
+      git show "origin/main:$path" > /tmp/data_remote.json
+      python3 bot/merge_history.py /tmp/data_remote.json "$path"
     fi
   fi
 done

@@ -34,6 +34,10 @@ GENRE_CHOICES = [
     {"name": "シュート", "value": "shooting"},
     {"name": "パス", "value": "passing"},
 ]
+HAND_CHOICES = [
+    {"name": "右利き", "value": "right"},
+    {"name": "左利き", "value": "left"},
+]
 FOCUS_CHOICES = [
     {"name": "左", "value": "left"},
     {"name": "中央", "value": "center"},
@@ -56,6 +60,8 @@ COMMANDS = [
              "type": 10, "required": False, "min_value": 0},
             {"name": "focus", "description": "自分が映る位置",
              "type": 3, "required": False, "choices": FOCUS_CHOICES},
+            {"name": "hand", "description": "利き手（省略で右利き）",
+             "type": 3, "required": False, "choices": HAND_CHOICES},
         ],
     },
     {

@@ -119,8 +119,29 @@ def score_band_color(overall: int, is_pb: bool = False) -> int:
     return COLOR_RED
 
 
+GENRE_LABELS = {"auto": "自動", "skate": "スケート",
+                "handling": "ハンドリング",
+                "skate_handling": "スケート+ハンドリング",
+                "shooting": "シュート", "passing": "パス"}
+
+
+def capture_memo(result: Dict) -> str:
+    """撮影条件メモ: detection rate / clip length / genre / hand."""
+    parts = [f"検出率 {result['detection_rate']:.0%}"
+             f"（{result['detected']}/{result['frame_count']}フレーム）"]
+    if result.get("duration_sec"):
+        parts.append(f"尺 約{result['duration_sec']:.1f}秒")
+    genre = result.get("genre") or "auto"
+    parts.append(f"ジャンル {GENRE_LABELS.get(genre, genre)}")
+    if result.get("hand"):
+        parts.append("左利き" if result["hand"] == "left" else "右利き")
+    if result.get("mirror"):
+        parts.append("L/R反転")
+    return "・".join(parts)
+
+
 def result_embed(overall: int, is_pb: bool, prev_best, cues: str,
-                 top_fix: str) -> Dict:
+                 top_fix: str, capture: str = "") -> Dict:
     if prev_best is None:
         best_text = "初記録"
     else:
@@ -135,7 +156,8 @@ def result_embed(overall: int, is_pb: bool, prev_best, cues: str,
             {"name": "今回", "value": f"**{overall}点**", "inline": True},
             {"name": "自己ベスト比", "value": best_text, "inline": True},
             {"name": "最優先改善", "value": top_fix[:200], "inline": True},
-        ],
+        ] + ([{"name": "📷 撮影条件", "value": capture[:200],
+               "inline": False}] if capture else []),
     }
 
 
@@ -206,7 +228,7 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
             args.drill or None,
             _float_or_none(args.start) or 0.0, _float_or_none(args.end),
             args.focus or "center", safe_name(args.filename or src.name),
-            mirror=mirror)
+            mirror=mirror, hand=getattr(args, "hand", "") or None)
     except pipeline.LowDetectionError as exc:
         return low_detection_result(
             exc, safe_name(args.filename or src.name))
@@ -234,7 +256,7 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                f"（{result['doc']['scores']['axes'][axis]}点）")
     embed = result_embed(overall, is_pb,
                          prev_best["overall"] if prev_best else None,
-                         cues, top_fix)
+                         cues, top_fix, capture=capture_memo(result))
     source = None
     if args.video_url:
         source = {"video_url": args.video_url,
@@ -242,7 +264,7 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                   "drill": args.drill or result.get("genre") or "",
                   "focus": args.focus or "center",
                   "start": args.start or "", "end": args.end or "",
-                  "mirror": mirror}
+                  "mirror": mirror, "hand": getattr(args, "hand", "") or ""}
     entry = hist.make_entry(result["doc"],
                             user_id=getattr(args, "user_id", "") or None,
                             source=source)
@@ -269,7 +291,8 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                         "detected": result["detected"],
                         "frames": result["frame_count"],
                         "detection_rate": round(result["detection_rate"], 3),
-                        "mirror": mirror},
+                        "mirror": mirror, "hand": result.get("hand"),
+                        "duration_sec": result.get("duration_sec")},
             "_entry": entry, "_entries": entries,
             "_hist_path": hist_path, "_doc": result["doc"]}
 
@@ -322,6 +345,9 @@ def parse_args(argv=None):
     p.add_argument("--start", default=env("JOB_START", ""))
     p.add_argument("--end", default=env("JOB_END", ""))
     p.add_argument("--focus", default=env("JOB_FOCUS", ""))
+    p.add_argument("--hand", default=env("JOB_HAND", ""),
+                   choices=["", "left", "right"],
+                   help="利き手 left/right（省略で右利き）")
     p.add_argument("--mirror", action="store_true",
                    default=env("JOB_MIRROR", "").lower() in ("1", "true", "yes"),
                    help="左右反転して再解析（利き手入替）")

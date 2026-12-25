@@ -436,7 +436,7 @@ def comparison_diffs(mine: Dict, pro: Dict) -> List[Dict]:
 def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
                   start: float = 0.0, end: Optional[float] = None,
                   focus: str = "center", title: str = "解析",
-                  mirror: bool = False) -> Dict:
+                  mirror: bool = False, hand: Optional[str] = None) -> Dict:
     """Full pipeline. Returns dict with doc (hymotion-v2), pro_doc,
     pro_video path, normalized video path, dtw map/distance, diffs,
     detection rate."""
@@ -447,7 +447,8 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
         focus = mirror_focus(focus)
     poses, knees, frames_bgr, w, h, fps, detected = extract_poses_focus(norm, focus)
     rate = check_detection_rate(detected, len(poses))  # gate before scoring
-    handed = "left" if mirror else "right"
+    base_hand = hand if hand in ("left", "right") else "right"
+    handed = ("left" if base_hand == "right" else "right") if mirror else base_hand
     tracks = B.estimate_stick_and_puck(poses, frames_bgr, "ice_black", handed, w, h)
     genre = drill if drill in GENRES else (
         TECHNIQUE_GENRE.get(drill) if drill in TECHNIQUES else "auto")
@@ -469,6 +470,7 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
     doc["meta"]["genre"] = genre
     doc["meta"]["genre_label"] = GENRES[genre]["label"]
     doc["meta"]["mirror"] = bool(mirror)
+    doc["meta"]["hand"] = handed
     doc["meta"]["detection_rate"] = round(rate, 3)
     pro_doc, pro_video = load_pro(technique)
     amap, dist = dtw_align(doc, pro_doc)
@@ -481,4 +483,5 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             "dtw_map": amap, "dtw_distance": dist, "diffs": diffs,
             "detected": detected, "frame_count": len(poses),
             "detection_rate": rate, "mirror": bool(mirror),
-            "technique": technique, "genre": genre}
+            "technique": technique, "genre": genre, "hand": handed,
+            "fps": fps, "duration_sec": round(len(poses) / fps, 1) if fps else None}

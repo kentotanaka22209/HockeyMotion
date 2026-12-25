@@ -64,7 +64,8 @@ def chart(entries: List[Dict], dst: Path) -> Path:
     return dst
 
 
-def summary_text(entries: List[Dict], now: datetime) -> str:
+def summary_text(entries: List[Dict], now: datetime,
+                 quiz_entries: List[Dict] = None) -> str:
     week = [e for e in entries if _parse_ts(e["ts"]) >= now - timedelta(days=7)]
     lines = [f"今週の解析: **{len(week)}本**（全期間 {len(entries)}本）"]
     for tech in sorted({e["technique"] for e in entries}):
@@ -77,6 +78,36 @@ def summary_text(entries: List[Dict], now: datetime) -> str:
         lines.append(line)
     if not week:
         lines.append("今週は解析なし。動画1本投げてみよう。")
+    # Leaderboard snapshot: best score per technique across all users.
+    board = []
+    for tech in sorted({e["technique"] for e in entries}):
+        rows = [e for e in entries if e["technique"] == tech and e.get("user_id")]
+        if rows:
+            best = max(rows, key=lambda e: e["overall"])
+            board.append(f"{TECH_LABELS.get(tech, tech)} <@{best['user_id']}> "
+                         f"{best['overall']}点")
+    if board:
+        lines.append("🏆 リーダーボード: " + " / ".join(board))
+    # Quiz activity this week (bot/data/quiz_scores.json, if present).
+    if quiz_entries:
+        qweek = [e for e in quiz_entries
+                 if _parse_ts(e["ts"]) >= now - timedelta(days=7)]
+        if qweek:
+            correct = sum(1 for e in qweek if e.get("correct"))
+            lines.append(f"🧠 今週のクイズ: {len(qweek)}問・正解{correct}問"
+                         f"（正答率 {correct / len(qweek):.0%}）")
+            by_user: Dict[str, list] = {}
+            for e in qweek:
+                if e.get("user_id"):
+                    by_user.setdefault(e["user_id"], []).append(e)
+            if by_user:
+                top_user, top_rows = max(
+                    by_user.items(),
+                    key=lambda kv: sum(1 for e in kv[1] if e.get("correct")))
+                top_correct = sum(1 for e in top_rows if e.get("correct"))
+                if top_correct:
+                    lines.append(f"🧠 クイズ最多正解: <@{top_user}> "
+                                 f"{top_correct}問")
     return "\n".join(lines)
 
 
@@ -84,13 +115,17 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--history", default=str(hist.DEFAULT_PATH))
+    p.add_argument("--quiz-scores", default=str(
+        Path(__file__).resolve().parent / "data" / "quiz_scores.json"))
     p.add_argument("--out-dir", default="")
     args = p.parse_args(argv)
     entries = hist.load(Path(args.history))
     out = Path(args.out_dir) if args.out_dir else Path.cwd()
     out.mkdir(parents=True, exist_ok=True)
     png = chart(entries, out / "weekly.png")
-    text = summary_text(entries, datetime.now(timezone.utc))
+    import quiz_scores
+    text = summary_text(entries, datetime.now(timezone.utc),
+                        quiz_scores.load(Path(args.quiz_scores)))
     embed = {"title": "📈 週間サマリー", "description": text, "color": COLOR_BLUE}
     if args.dry_run:
         print(json.dumps({"png": str(png), "entries": len(entries)}, ensure_ascii=False))
