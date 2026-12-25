@@ -32,6 +32,11 @@ const GENRE_LABELS = { skate: "スケート", handling: "ハンドリング",
   passing: "パス", auto: "自動" };
 const GENRE_TECHNIQUE = { skate: "forward_stride", handling: "stickhandling",
   skate_handling: "stickhandling", shooting: "wrist_shot", passing: "sweep_pass" };
+// Genre -> candidate techniques (mirrors bot/pipeline.py GENRES).
+const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
+  handling: ["stickhandling"],
+  skate_handling: ["stickhandling", "crossover", "forward_stride"],
+  shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
 const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard"]);
 const HISTORY_PATH = "bot/data/history.json";
@@ -387,7 +392,15 @@ async function handlePro(env, interaction, ephemeralFlag = false) {
   } catch {
     return embedReply("プロライブラリ取得失敗", "プロ動画リストを読めませんでした。しばらくしてから試してください。", COLOR_AMBER, ephemeralFlag);
   }
-  const rows = opts.drill ? templates.filter(t => t.technique === opts.drill) : templates;
+  let rows = templates;
+  if (opts.drill) rows = rows.filter(t => t.technique === opts.drill);
+  if (opts.genre && opts.genre !== "auto") {
+    // Custom templates carry an explicit genre; built-ins match by
+    // technique membership in the genre's candidate set.
+    const techs = GENRE_TECHNIQUES[opts.genre] ?? [];
+    rows = rows.filter(t => t.genre ? t.genre === opts.genre
+                                    : techs.includes(t.technique));
+  }
   const lines = rows.map(t => {
     const url = t.video_url ||
       `https://raw.githubusercontent.com/${repo}/${ref}/shared/pro_library/${t.video_file}`;
@@ -395,7 +408,12 @@ async function handlePro(env, interaction, ephemeralFlag = false) {
     const genre = t.genre ? ` [${GENRE_LABELS[t.genre] ?? t.genre}]` : "";
     return `**${t.title}**${score}${genre} — ${t.subtitle ?? ""}\n[お手本動画](${url}) / ${t.attribution ?? ""} (id: ${t.id})`;
   });
-  return embedReply("🎬 プロお手本ライブラリ", lines.join("\n\n") || "該当なし", COLOR_BLUE, ephemeralFlag);
+  const filterLabel = [opts.genre && opts.genre !== "auto"
+      ? GENRE_LABELS[opts.genre] ?? opts.genre : null,
+    opts.drill ? TECH_LABELS[opts.drill] ?? opts.drill : null]
+    .filter(Boolean).join(" / ");
+  return embedReply(`🎬 プロお手本ライブラリ${filterLabel ? `（${filterLabel}）` : ""}`,
+    lines.join("\n\n") || "該当するプロ動画がありません。", COLOR_BLUE, ephemeralFlag);
 }
 
 
@@ -715,6 +733,69 @@ async function dispatchMirror(env, interaction) {
   return { content: "🔁 L/R反転で再解析中です（利き手入替、数分かかります）…" };
 }
 
+
+// 🔁 retry button on error embeds: bot/run_job.py (and notify_failure)
+// record the failed source in bot/data/failed_jobs.json, committed back
+// after the job; look it up by id and re-dispatch the same command.
+// custom_id: result:retry:<failedId>[:<ownerId>]
+const FAILED_JOBS_PATH = "bot/data/failed_jobs.json";
+async function dispatchRetry(env, interaction) {
+  const entryId = String(interaction.data.custom_id).split(":")[2];
+  let entry = null;
+  try {
+    entry = ((await fetchRepoJson(env, FAILED_JOBS_PATH)).entries ?? [])
+      .find(e => e.id === entryId) ?? null;
+  } catch { /* handled below */ }
+  if (!entry?.source) {
+    return { content: "再試行用の記録が見つかりませんでした。" +
+      "記録はジョブ終了後に保存されるので、少し待ってからもう一度" +
+      "押すか、`/analyze` で動画を再アップロードしてください。" };
+  }
+  if (entry.user_id && entry.user_id !== userId(interaction) &&
+      !isAdmin(env, interaction)) {
+    return { content: "この結果の所有者か管理者だけが使えます。" };
+  }
+  const src = entry.source;
+  if (src.video_url && !isDiscordCdnUrl(src.video_url)) {
+    return { content: "元動画URLが許可されていません。再アップロードしてください。" };
+  }
+  if (src.youtube_url && !isYoutubeUrl(src.youtube_url)) {
+    return { content: "元URLが許可されていません。再指定してください。" };
+  }
+  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
+  const inputs = {
+    command: entry.command || "analyze",
+    video_url: src.video_url ?? "",
+    filename: src.filename ?? "video.mp4",
+    youtube_url: src.youtube_url ?? "",
+    drill: src.drill ?? "",
+    start: src.start ?? "", end: src.end ?? "",
+    focus: src.focus ?? "",
+    mirror: src.mirror ? "true" : "",
+    hand: src.hand ?? "",
+    channel_id: interaction.channel_id ?? "",
+    guild_id: interaction.guild_id ?? "",
+    application_id: interaction.application_id ?? "",
+    interaction_token: interaction.token ?? "",
+    user_id: userId(interaction),
+  };
+  const resp = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/` +
+    `${env.GH_WORKFLOW || "analyze.yml"}/dispatches`,
+    { method: "POST",
+      headers: { authorization: `Bearer ${env.GH_TOKEN}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "hockeymotion-discord-worker",
+        "content-type": "application/json" },
+      body: JSON.stringify({ ref: env.GH_REF || "main", inputs }) });
+  if (!resp.ok) {
+    logEvent("retry_dispatch_failed", { status: resp.status });
+    return { content: `❌ 再試行の起動に失敗しました（GitHub API ${resp.status}）。時間をおいて試してください。` };
+  }
+  return { content: "🔁 同じ動画で再試行中です（数分かかります）…" };
+}
+
 // ---- Admin panel ----
 
 function adminPanel() {
@@ -830,6 +911,16 @@ function handleComponent(env, interaction, ctx) {
     return deferredWork(ctx, interaction, () => dispatchCopy(
       env, interaction, "share",
       { channelId, messageId, entryRef: entryId }));
+  }
+  if (id.startsWith("result:retry:")) {
+    const owner = id.split(":")[3];
+    if (owner && owner !== userId(interaction) && !isAdmin(env, interaction)) {
+      return ephemeral("この結果の所有者か管理者だけが使えます。");
+    }
+    const quota = checkDailyQuota(env, interaction);
+    if (quota) return quota;
+    return deferredWork(ctx, interaction,
+      () => dispatchRetry(env, interaction));
   }
   if (id.startsWith("result:mirror:")) {
     return (async () => await checkResultOwner(env, interaction) ??
@@ -952,7 +1043,7 @@ export default {
 };
 
 export const __test = { handleComponent, handleModal, checkResultOwner,
-  handleLeaderboard,
+  handleLeaderboard, handlePro, dispatchRetry,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
   dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature,
   isDiscordCdnUrl, isYoutubeUrl, checkDailyQuota, checkAnalyzeGate };
