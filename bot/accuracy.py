@@ -177,7 +177,12 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
             dev=np.linalg.norm(xy-med,axis=1)
             mad=float(np.median(dev))*1.4826
             thresh=max(spike_floor,6.0*mad)
-            bad=dev>thresh
+            # Confidence-aware: a half-trusted landmark (vis near
+            # CONF_GOOD) must clear a lower bar to be kept, since
+            # occlusion snaps report low visibility; a clearly seen
+            # fast wrist keeps the full threshold.
+            vis=np.array([filled[i][key][2] for i in range(n)])
+            bad=dev>thresh*(0.6+0.4*np.clip(vis,0.0,1.0))
             if bad.any() and not bad.all():
                 xy[bad]=med[bad]
             # Two-frame plateau spikes survive a 5-frame median (the

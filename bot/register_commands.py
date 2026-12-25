@@ -332,6 +332,8 @@ COMMANDS = [
     {"name": "records", "description": "5軸それぞれの自己記録", "type": 1},
     {"name": "improve", "description": "最初5本vs直近5本の改善率", "type": 1},
     {"name": "focus", "description": "弱点軸の頻度（どこを直すか）", "type": 1},
+    {"name": "tags", "description": "タグ別の本数・平均・ベスト（自分だけ表示）", "type": 1},
+    {"name": "recent", "description": "直近10本と同種目の前回比（自分だけ表示）", "type": 1},
     {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
