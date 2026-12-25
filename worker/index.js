@@ -90,7 +90,8 @@ function parseOptions(interaction) {
   let video = null;
   if (opts.video && attachments[opts.video]) {
     const a = attachments[opts.video];
-    video = { url: a.url, filename: a.filename ?? "video.mp4" };
+    video = { url: a.url, filename: a.filename ?? "video.mp4",
+      content_type: a.content_type ?? "", size: a.size ?? 0 };
   }
   return { opts, video };
 }
@@ -112,6 +113,7 @@ async function dispatchWorkflow(env, interaction) {
     guild_id: interaction.guild_id ?? "",
     application_id: interaction.application_id ?? "",
     interaction_token: interaction.token ?? "",
+    user_id: userId(interaction),
   };
   const resp = await fetch(
     `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`,
@@ -210,6 +212,58 @@ function deferredWork(ctx, interaction, work) {
       { content: `❌ 失敗しました: ${String(e.message || e).slice(0, 300)}` }); }
   })());
   return deferredEphemeral();
+}
+
+// Per-user /analyze cooldown (best effort: in-memory, per isolate).
+const analyzeCooldown = new Map();
+const COOLDOWN_MS = 60_000;
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+function checkAnalyzeGate(env, interaction) {
+  const { video } = parseOptions(interaction);
+  if (video) {
+    if (video.content_type && !video.content_type.startsWith("video/")) {
+      return ephemeral(`❌ 動画ファイルではありません（${video.content_type}）。` +
+        "mp4/mov等の動画を添付してください。");
+    }
+    if (video.size > MAX_VIDEO_BYTES) {
+      return ephemeral(`❌ 動画が大きすぎます（${(video.size/1048576).toFixed(1)}MB > 100MB）。` +
+        "15秒程度に切り取るか圧縮してください。");
+    }
+  }
+  if (interaction.data?.name === "analyze" && !isAdmin(env, interaction)) {
+    const uid = userId(interaction);
+    const last = analyzeCooldown.get(uid) ?? 0;
+    const wait = Math.ceil((COOLDOWN_MS - (Date.now() - last)) / 1000);
+    if (wait > 0) return ephemeral(
+      `⏳ 解析は1分に1本までです。あと${wait}秒待ってください。`);
+    analyzeCooldown.set(uid, Date.now());
+    if (analyzeCooldown.size > 1000) { // prune stale entries
+      for (const [k, v] of analyzeCooldown)
+        if (Date.now() - v > COOLDOWN_MS) analyzeCooldown.delete(k);
+    }
+  }
+  return null;
+}
+// Result buttons (DM/share): only the result owner or admin.
+// custom_id: result:dm|share:<entryId>:<technique>:<score>[:<ownerId>]
+// Legacy buttons without ownerId fall back to history entry user_id;
+// if that is also unknown (pre-owner-tracking), allow.
+async function checkResultOwner(env, interaction) {
+  if (isAdmin(env, interaction)) return null;
+  const parts = String(interaction.data.custom_id).split(":");
+  const owner = parts[5];
+  if (owner) {
+    return owner === userId(interaction) ? null
+      : ephemeral("この結果の所有者か管理者だけが使えます。");
+  }
+  try {
+    const entries = (await fetchHistory(env)).entries ?? [];
+    const entry = entries.find(e => e.id === parts[2]);
+    if (entry?.user_id && entry.user_id !== userId(interaction)) {
+      return ephemeral("この結果の所有者か管理者だけが使えます。");
+    }
+  } catch { /* history unreadable: allow legacy button */ }
+  return null;
 }
 
 async function handlePb(env, interaction) {
@@ -430,13 +484,11 @@ function handleComponent(env, interaction, ctx) {
     return needToken(env) ?? deferredWork(ctx, interaction,
       () => deletePrivateChannel(env, interaction));
   }
-  if (id.startsWith("result:dm:")) {
-    return deferredWork(ctx, interaction,
-      () => dispatchCopy(env, interaction, "dm"));
-  }
-  if (id.startsWith("result:share:")) {
-    return deferredWork(ctx, interaction,
-      () => dispatchCopy(env, interaction, "share"));
+  if (id.startsWith("result:dm:") || id.startsWith("result:share:")) {
+    const mode = id.startsWith("result:dm:") ? "dm" : "share";
+    return (async () => await checkResultOwner(env, interaction) ??
+      deferredWork(ctx, interaction,
+        () => dispatchCopy(env, interaction, mode)))();
   }
   if (id.startsWith("admin:")) {
     if (!isAdmin(env, interaction)) return ephemeral("管理者だけが使えます。");
@@ -513,6 +565,11 @@ export default {
     }
     if (interaction.type === INTERACTION_COMMAND &&
         KNOWN_COMMANDS.has(interaction.data?.name)) {
+      if (interaction.data.name === "analyze" ||
+          interaction.data.name === "match") {
+        const gate = checkAnalyzeGate(env, interaction);
+        if (gate) return gate;
+      }
       // Ack within Discord's 3s window; analysis runs on GitHub Actions.
       ctx.waitUntil(dispatchWorkflow(env, interaction));
       return jsonResponse({ type: RESPONSE_DEFERRED });
