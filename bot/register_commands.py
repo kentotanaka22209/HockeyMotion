@@ -26,6 +26,14 @@ DRILL_CHOICES = [
     {"name": "スラップショット", "value": "slap_shot"},
     {"name": "スイープパス", "value": "sweep_pass"},
 ]
+GENRE_CHOICES = [
+    {"name": "自動", "value": "auto"},
+    {"name": "スケート", "value": "skate"},
+    {"name": "ハンドリング", "value": "handling"},
+    {"name": "スケート+ハンドリング", "value": "skate_handling"},
+    {"name": "シュート", "value": "shooting"},
+    {"name": "パス", "value": "passing"},
+]
 FOCUS_CHOICES = [
     {"name": "左", "value": "left"},
     {"name": "中央", "value": "center"},
@@ -40,8 +48,8 @@ COMMANDS = [
         "options": [
             {"name": "video", "description": "解析する動画",
              "type": 11, "required": True},
-            {"name": "drill", "description": "種目（省略で自動分類）",
-             "type": 3, "required": False, "choices": DRILL_CHOICES},
+            {"name": "drill", "description": "ジャンル（指定で解析精度UP、省略で自動）",
+             "type": 3, "required": False, "choices": GENRE_CHOICES},
             {"name": "start", "description": "開始秒",
              "type": 10, "required": False, "min_value": 0},
             {"name": "end", "description": "終了秒",
@@ -82,6 +90,11 @@ COMMANDS = [
              "type": 3, "required": False,
              "choices": [c for c in DRILL_CHOICES if c["value"] != "auto"]},
         ],
+    },
+    {
+        "name": "admin",
+        "description": "管理者パネル（プロ動画管理・統計）",
+        "type": 1,
     },
     {
         "name": "match",

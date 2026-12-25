@@ -6,6 +6,7 @@ The Worker reads this file via GitHub raw for /pb; weekly.py graphs it.
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -31,6 +32,8 @@ def save(entries: List[Dict], path: Path = DEFAULT_PATH) -> Path:
 
 def make_entry(doc: Dict, message_url: Optional[str] = None) -> Dict:
     return {
+        "id": uuid.uuid4().hex[:12],
+        "genre": doc["meta"].get("genre", "auto"),
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "technique": doc["meta"]["technique"],
         "overall": doc["scores"]["overall"],

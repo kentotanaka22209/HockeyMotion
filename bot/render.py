@@ -188,7 +188,9 @@ def score_card(result: Dict, dst: Path, best: Optional[Dict] = None) -> Path:
     d = ImageDraw.Draw(img)
     cyan, orange, gray, white = (34, 211, 238), (251, 146, 60), (148, 163, 184), (241, 245, 249)
     tech_label = RULES["techniques"][doc["meta"]["technique"]]["label"]
-    d.text((48, 36), f"HockeyMotion  {tech_label}", font=_font(40), fill=white)
+    genre_label = doc["meta"].get("genre_label", "")
+    d.text((48, 36), f"HockeyMotion  {genre_label} / {tech_label}" if genre_label
+           else f"HockeyMotion  {tech_label}", font=_font(40), fill=white)
     overall = doc["scores"]["overall"]
     d.ellipse([48, 120, 288, 360], outline=(51, 65, 85), width=14)
     d.arc([48, 120, 288, 360], start=-90, end=-90 + 360 * overall / 100, fill=cyan, width=14)
@@ -234,7 +236,9 @@ def score_card(result: Dict, dst: Path, best: Optional[Dict] = None) -> Path:
 def coaching_cues(result: Dict, best: Optional[Dict] = None) -> str:
     """Number-first rule-based cues. Uses Gemini only if GEMINI_API_KEY set."""
     doc, pro = result["doc"], result["pro_doc"]
-    lines = [f"**{RULES['techniques'][doc['meta']['technique']]['label']} "
+    genre_label = doc["meta"].get("genre_label", "")
+    lines = [f"**{genre_label + ' / ' if genre_label else ''}"
+             f"{RULES['techniques'][doc['meta']['technique']]['label']} "
              f"{doc['scores']['overall']}/100**（プロ {pro['scores']['overall']}、"
              f"差 {doc['scores']['overall'] - pro['scores']['overall']:+d}）"]
     if best:

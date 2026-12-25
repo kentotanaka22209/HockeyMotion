@@ -71,11 +71,14 @@ def create_thread(channel_id: str, name: str) -> str:
 
 def post_message(channel_id: str, content: str,
                  files: Optional[List[Path]] = None,
-                 embeds: Optional[List[Dict]] = None) -> Dict:
+                 embeds: Optional[List[Dict]] = None,
+                 components: Optional[List[Dict]] = None) -> Dict:
     if files:
         payload = {"content": content[:2000]}
         if embeds:
             payload["embeds"] = embeds
+        if components:
+            payload["components"] = components
         multipart = {f"files[{i}]": (p.name, p.read_bytes())
                      for i, p in enumerate(files)}
         resp = _request("POST", f"{API}/channels/{channel_id}/messages",
@@ -85,6 +88,8 @@ def post_message(channel_id: str, content: str,
         body = {"content": content[:2000]}
         if embeds:
             body["embeds"] = embeds
+        if components:
+            body["components"] = components
         resp = _request("POST", f"{API}/channels/{channel_id}/messages", json=body)
     if not resp.ok:
         raise RuntimeError(f"Discord post failed {resp.status_code}: {resp.text[:300]}")
@@ -141,7 +146,7 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
         raise ValueError("video_url / video_file がありません")
     result = pipeline.analyze_video(
         src, work / "pipeline",
-        None if args.drill in (None, "", "auto") else args.drill,
+        args.drill or None,
         _float_or_none(args.start) or 0.0, _float_or_none(args.end),
         args.focus or "center", safe_name(args.filename or src.name))
     # History: bot/history.json, committed back by the workflow.
@@ -168,15 +173,24 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                       f"{overall}/100",
              "description": cues[:4000],
              "color": COLOR_GREEN if is_pb else (COLOR_AMBER if warns else COLOR_BLUE)}
-    return {"text": "", "embeds": [embed],
+    entry = hist.make_entry(result["doc"])
+    ref = f"{entry['id']}:{result['technique']}:{overall}"
+    components = [{"type": 1, "components": [
+        {"type": 2, "style": 1, "label": "📩 DMに送る",
+         "custom_id": f"result:dm:{ref}"},
+        {"type": 2, "style": 2, "label": "🌐 全体に共有",
+         "custom_id": f"result:share:{ref}"},
+    ]}]
+    return {"text": "", "embeds": [embed], "components": components,
             "files": [keyframes, card, overlay, compare, doc_json],
             "thread_name": f"解析 {safe_name(args.filename or src.name)}",
             "summary": {"technique": result["technique"], "overall": overall,
                         "is_pb": is_pb,
                         "prev_best": prev_best["overall"] if prev_best else None,
+                        "genre": result.get("genre"),
                         "detected": result["detected"],
                         "frames": result["frame_count"]},
-            "_entry": hist.make_entry(result["doc"]), "_entries": entries,
+            "_entry": entry, "_entries": entries,
             "_hist_path": hist_path, "_doc": result["doc"]}
 
 
@@ -269,7 +283,8 @@ def main(argv=None) -> int:
     thread_id = create_thread(args.channel_id, result["thread_name"])
     if result["files"]:
         sent = post_message(thread_id, result["text"], result["files"],
-                            embeds=result.get("embeds"))
+                            embeds=result.get("embeds"),
+                            components=result.get("components"))
     else:
         post_long(thread_id, result["text"])
         sent = {}

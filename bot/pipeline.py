@@ -26,6 +26,36 @@ TECHNIQUES = ["forward_stride", "crossover", "stickhandling",
               "wrist_shot", "slap_shot", "sweep_pass"]
 FOCUS_X = {"left": 0.25, "center": 0.5, "right": 0.75}
 
+# Genre (user-facing) -> candidate techniques for classification + axis
+# weights for the overall score. Specifying a genre narrows classification
+# and re-weights scoring toward what matters for that genre.
+GENRES = {
+    "skate": {"label": "スケート",
+              "candidates": ["forward_stride", "crossover"],
+              "weights": {"stance": 0.30, "rom_power": 0.25, "vision": 0.10,
+                          "tempo_release": 0.10, "stability": 0.25}},
+    "handling": {"label": "ハンドリング",
+                 "candidates": ["stickhandling"],
+                 "weights": {"stance": 0.20, "rom_power": 0.25, "vision": 0.30,
+                             "tempo_release": 0.15, "stability": 0.10}},
+    "skate_handling": {"label": "スケート+ハンドリング",
+                       "candidates": ["stickhandling", "crossover", "forward_stride"],
+                       "weights": {"stance": 0.25, "rom_power": 0.20, "vision": 0.25,
+                                   "tempo_release": 0.15, "stability": 0.15}},
+    "shooting": {"label": "シュート",
+                 "candidates": ["wrist_shot", "slap_shot"],
+                 "weights": {"stance": 0.20, "rom_power": 0.35, "vision": 0.10,
+                             "tempo_release": 0.25, "stability": 0.10}},
+    "passing": {"label": "パス",
+                "candidates": ["sweep_pass"],
+                "weights": {"stance": 0.20, "rom_power": 0.20, "vision": 0.25,
+                            "tempo_release": 0.20, "stability": 0.15}},
+    "auto": {"label": "自動", "candidates": TECHNIQUES, "weights": None},
+}
+TECHNIQUE_GENRE = {"forward_stride": "skate", "crossover": "skate",
+                   "stickhandling": "handling", "wrist_shot": "shooting",
+                   "slap_shot": "shooting", "sweep_pass": "passing"}
+
 
 def _load_builder():
     spec = importlib.util.spec_from_file_location(
@@ -170,7 +200,7 @@ def extract_poses_focus(video_path: Path, focus: str = "center"):
     return smoothed, knees, frames_bgr, w, h, fps, detected
 
 
-def classify(poses, tracks, w, h, fps) -> str:
+def classify(poses, tracks, w, h, fps, candidates=None) -> str:
     """Heuristic technique guess; explicit drill always wins upstream."""
     n = len(poses)
     if n < 10:
@@ -195,19 +225,32 @@ def classify(poses, tracks, w, h, fps) -> str:
             rev += 1
         last = cur
     dur = n / fps
-    if wrist_lift > 0.35 and puck_travel > 0.25:
-        return "slap_shot"
-    if hip_travel > 0.35 and crossings >= 2:
-        return "crossover" if crossings >= 4 else "forward_stride"
-    if hip_travel > 0.45:
-        return "forward_stride"
-    if rev / max(dur, 0.1) >= 1.2:
+    # Per-technique heuristic scores; genre restricts the candidate set.
+    scores = {
+        "slap_shot": (2.0 if wrist_lift > 0.35 else 0) + puck_travel,
+        "crossover": crossings * 0.5 + hip_travel,
+        "forward_stride": hip_travel * 1.5 + (0.5 if crossings >= 2 else 0),
+        "stickhandling": rev / max(dur, 0.1) * 0.8,
+        "wrist_shot": puck_travel * 1.2,
+        "sweep_pass": puck_travel * 0.9 + 0.1,
+    }
+    cands = [c for c in (candidates or TECHNIQUES) if c in scores] or TECHNIQUES
+    if len(cands) == len(TECHNIQUES):
+        # auto: keep the original rule order (validated behavior)
+        if wrist_lift > 0.35 and puck_travel > 0.25:
+            return "slap_shot"
+        if hip_travel > 0.35 and crossings >= 2:
+            return "crossover" if crossings >= 4 else "forward_stride"
+        if hip_travel > 0.45:
+            return "forward_stride"
+        if rev / max(dur, 0.1) >= 1.2:
+            return "stickhandling"
+        if puck_travel > 0.4:
+            return "wrist_shot"
+        if puck_travel > 0.25:
+            return "sweep_pass"
         return "stickhandling"
-    if puck_travel > 0.4:
-        return "wrist_shot"
-    if puck_travel > 0.25:
-        return "sweep_pass"
-    return "stickhandling"
+    return max(cands, key=lambda c: scores[c])
 
 
 def load_pro(technique: str) -> Tuple[Dict, Path]:
@@ -314,12 +357,25 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
     poses, knees, frames_bgr, w, h, fps, detected = extract_poses_focus(norm, focus)
     handed = "right"
     tracks = B.estimate_stick_and_puck(poses, frames_bgr, "ice_black", handed, w, h)
-    technique = drill if drill in TECHNIQUES else classify(poses, tracks, w, h, fps)
+    genre = drill if drill in GENRES else (
+        TECHNIQUE_GENRE.get(drill) if drill in TECHNIQUES else "auto")
+    if drill in TECHNIQUES:
+        technique = drill
+    else:
+        technique = classify(poses, tracks, w, h, fps,
+                             GENRES[genre]["candidates"])
     spec = {"id": "discord_analysis", "title": title, "surface": "ice",
             "surface_preset": "ice_black", "technique": technique,
             "camera_angle": RULES["techniques"][technique].get("required_angle", "front"),
             "handedness": handed, "attribution": "HockeyMotion Discord Bot"}
     doc = B.build_hymotion_json(spec, poses, knees, tracks, w, h, fps, RULES)
+    weights = GENRES[genre]["weights"]
+    if weights:
+        axes = doc["scores"]["axes"]
+        doc["scores"]["overall"] = int(round(
+            sum(axes[a] * wgt for a, wgt in weights.items())))
+    doc["meta"]["genre"] = genre
+    doc["meta"]["genre_label"] = GENRES[genre]["label"]
     pro_doc, pro_video = load_pro(technique)
     amap, dist = dtw_align(doc, pro_doc)
     diffs = comparison_diffs(doc, pro_doc)
@@ -330,4 +386,4 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             "normalized": norm, "frames_bgr": frames_bgr,
             "dtw_map": amap, "dtw_distance": dist, "diffs": diffs,
             "detected": detected, "frame_count": len(poses),
-            "technique": technique}
+            "technique": technique, "genre": genre}

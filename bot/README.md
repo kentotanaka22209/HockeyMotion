@@ -140,3 +140,36 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
 - 解析結果には弱点1点＋ドリル2つ（`bot/drills.py`）と
   キーフレーム比較PNG（自分/プロ横並べ）が付く。
 - Embed色: 通常 #38BDF8 / 自己ベスト #34D399 / 課題 #F59E0B / エラー #EF4444。
+
+## ボタンUI・プライベート・共有・管理者（2026-12-25 大改修）
+
+- **解析パネル**: `bot/post_panels.py` で各チャンネルにボタン付きパネルを投稿。
+  「🔒 プライベート解析チャンネルを作る」で本人だけ見えるチャンネルを作成
+  （`PRIVATE_CATEGORY_ID` 配下、@everyone拒否・本人とBotのみ許可、
+  topicに `owner:<user_id>`）。中には案内と「🗑️ このチャンネルを削除」ボタン
+  （`private-` で始まるチャンネルの所有者か管理者だけ削除可）。
+- **結果ボタン**: 解析結果に「📩 DMに送る」（結果Embed＋リンクをDM）と
+  「🌐 全体に共有」（`SHARE_CHANNEL_ID` へサマリー＋結果リンク投稿）。
+- **ジャンル指定**: `/analyze` の drill はジャンル選択
+  （スケート/ハンドリング/スケート+ハンドリング/シュート/パス/自動）。
+  ジャンルで分類候補を絞り、軸の重み付けを切り替えて精度を上げる
+  （`bot/pipeline.py` の `GENRES`）。スコアカード・Embedにジャンル表示。
+- **管理者パネル**: `/admin`（`ADMIN_USER_ID` のみ、ephemeral）から
+  プロ動画一覧 / 追加（modal: タイトル・動画URL・ジャンル・説明）/
+  削除（modal: id）/ 統計。追加・削除は `shared/pro_library/manifest.json` を
+  GitHub Contents APIで更新し、`/pro`（manifestをGitHub rawから読む）に即反映。
+  追加した動画は外部URL記録のみで、実ファイル取り込み・骨格JSON生成は
+  Actions側の将来課題（取り込むまではプロ比較の対象にはならない）。
+
+### 追加で必要なWorker設定
+
+| 置き場所 | 名前 | 内容 |
+|---|---|---|
+| Worker secret | `DISCORD_TOKEN` | Botトークン（ボタン・DM・共有・チャンネル作成に必須） |
+| Worker var | `PRIVATE_CATEGORY_ID` | プライベートチャンネルを作るカテゴリID |
+| Worker var | `SHARE_CHANNEL_ID` | 「全体に共有」の投稿先チャンネルID |
+| Worker var | `ADMIN_USER_ID` | 管理者のDiscordユーザーID |
+| GitHub PAT | `GH_TOKEN` | manifest更新のため Contents: Read and write も必要（従来のActions権限に加えて） |
+
+Botには「チャンネルの管理」「メッセージの送信」等の権限が必要。
+パネル投稿: `DISCORD_TOKEN=... python bot/post_panels.py <channel_id>...`
