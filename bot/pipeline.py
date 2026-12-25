@@ -342,6 +342,21 @@ def save_pose_cache(cache_path: Path, key: str, poses, knees, w, h, fps, detecte
             "knees": [list(k) if k else None for k in knees],
             "w": w, "h": h, "fps": fps, "detected": detected}),
             encoding="utf-8")
+        prune_pose_cache(Path(cache_path).parent)
+    except Exception:
+        pass
+
+def prune_pose_cache(cache_dir: Path, max_files: int = 40,
+                     max_bytes: int = 200 * 1024 * 1024):
+    """Keep Actions cache bounded: newest max_files / max_bytes."""
+    try:
+        files = sorted(Path(cache_dir).glob("*.json"),
+                       key=lambda f: f.stat().st_mtime, reverse=True)
+        total = 0
+        for i, f in enumerate(files):
+            total += f.stat().st_size
+            if i >= max_files or total > max_bytes:
+                f.unlink(missing_ok=True)
     except Exception:
         pass
 

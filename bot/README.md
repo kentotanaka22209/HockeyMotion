@@ -14,6 +14,7 @@
 | `/mystats` | 自分の解析数・種目別ベスト・直近推移＋ランキング掲載ON/OFF・記録全削除ボタン（自分だけ表示） |
 | `/quiz` | 戦術IQクイズ4択（`bot/quiz.json` 20問、Worker即判定＋解説） |
 | `/pb` `/pro` | 自己ベストTOP5 / プロお手本ライブラリ |
+| `/compare [drill]` | 同じ種目の直近2本の総合・5軸差分（自分だけ表示） |
 | `/leaderboard [drill]` | 全員の種目別ベストTOP5（ユーザーごとの最高点、結果リンクは出さない、自分だけ表示） |
 | `/admin` | 管理者パネル（プロ動画追加/編集/削除・統計、管理者のみ） |
 
@@ -146,6 +147,8 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
 - 自己ベスト更新時は #growth-log へ緑Embed通知。履歴は解析ごとに
   `bot/data/history.json` へ追記され、Actionsがコミットバックする
   （analyze.yml は `contents: write`）。
+- 毎日クイズ: `daily-quiz.yml`（毎日12:00 UTC=21:00 JST）が🧠-match-iqへその日のIQクイズをボタン付き投稿
+- Poseキャッシュ: Actions cache（`hm-pose-*`）で跨ジョブ再利用、最大40件/200MBで自動整理
 - 週間サマリー: `weekly.yml`（日曜12:00 UTC）が成長グラフPNG＋
   サマリーを #growth-log へ投稿。
 - 解析結果には弱点1点＋ドリル2つ（`bot/drills.py`）と

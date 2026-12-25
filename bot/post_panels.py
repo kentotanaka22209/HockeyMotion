@@ -7,7 +7,7 @@ Usage:
   PANEL_KIND=match_iq PANEL_CHANNEL_IDS=111 DISCORD_TOKEN=... \
       python post_panels.py
 
-Kinds: home / form_inbox / match_iq / growth_log / admin / verify
+Kinds: home / form_inbox / match_iq / growth_log / admin / verify / pro_forum
 (default: form_inbox, for backward compatibility).
 
 The verify panel is the entry gate: its button (panel:verify, handled
@@ -102,7 +102,8 @@ PANELS = {
         "・`/mystats` — 自分の解析数・種目別ベスト・直近の推移"
         "（ランキング掲載ON/OFF、記録の全削除もここから）\n"
         "・`/pb` — 自分の自己ベストTOP5\n"
-        "・`/leaderboard` — 全員の種目別ベストTOP5\n\n"
+        "・`/leaderboard` — 全員の種目別ベストTOP5\n"
+        "・`/compare` — 同じ種目の直近2本の差分\n\n"
         "毎週日曜21時ごろ、週間サマリー（推移グラフ・"
         "自己ベスト更新）がここに投稿されます。\n"
         "🌐-みんなの共有 には、結果画面の「全体に共有」ボタンで"
@@ -133,6 +134,18 @@ PANELS = {
         "すでに認証済みの人は、押しても「認証済み」と"
         "表示されるだけなので大丈夫です。",
         [_button("panel:verify", "✅ 認証する", 3)]),
+    "pro_forum": _panel(
+        "🎬 プロ動画フォーラム — お手本の使い方",
+        "プロのお手本動画を種目別に見る場所です。\n\n"
+        "・`/pro` — お手本リスト（ジャンル/種目で絞り込み可）\n"
+        "・解析時に比べる相手は自動/お手本リスト/自前動画から選べます\n"
+        "・結果画面の「🎬 比較対象を変更」で後から切替もできます\n"
+        "・良いプロ動画を見つけたら管理者へ。`/admin` から"
+        "お手本に追加できます（外部URL記録）\n\n"
+        "フォーラム投稿のタグは種目名（ストライド/クロス/"
+        "ハンドリング/シュート/パス）で揃えると探しやすいです。",
+        [_button("help:pro", "🎬 プロお手本を見る", 1),
+         _PRIVATE_BUTTON]),
 }
 
 # Backward compatibility: the old single panel was the form-inbox one.

@@ -152,6 +152,16 @@ COMMANDS = [
         "type": 1,
     },
     {
+        "name": "compare",
+        "description": "同じ種目の直近2本を比較（自分だけ表示）",
+        "type": 1,
+        "options": [
+            {"name": "drill", "description": "【任意】種目。省略で最新の種目",
+             "type": 3, "required": False,
+             "choices": [c for c in DRILL_CHOICES if c["value"] != "auto"]},
+        ],
+    },
+    {
         "name": "match",
         "description": "自分の試合クリップを分析（🧠-match-iqで使う）",
         "type": 1,

@@ -33,10 +33,15 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         png = weekly.chart(entries, Path(td) / "growth.png")
         best = max(entries, key=lambda e: e["overall"])
+        st = weekly.trend_stats(entries)
+        trend = (f" / 直近3本平均は前3本比 **{st['delta']:+d}点**"
+                 if st["delta"] is not None else "")
         embed = {"title": "📊 成長グラフ",
                  "description": (f"解析 **{len(entries)}本** / 自己ベスト "
                                  f"**{best['overall']}点**"
-                                 f"（{weekly.TECH_LABELS.get(best['technique'], best['technique'])}）"),
+                                 f"（{weekly.TECH_LABELS.get(best['technique'], best['technique'])}）"
+                                 f" / 平均 **{st['avg']}点**{trend}"
+                                 f" / 連続 **{st['streak_days']}日**"),
                  "color": weekly.COLOR_BLUE}
         post_message(channel_id, "", [png], embeds=[embed])
     print(f"posted growth graph ({len(entries)} entries)")

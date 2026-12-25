@@ -27,6 +27,26 @@ def _parse_ts(ts: str) -> datetime:
     return datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
 
+def trend_stats(entries: List[Dict]) -> Dict:
+    """avg / recent-vs-previous delta / streak days for graph embed."""
+    rows = sorted(entries, key=lambda e: e["ts"])
+    scores = [e["overall"] for e in rows]
+    avg = round(sum(scores) / len(scores)) if scores else 0
+    recent = scores[-3:]; prev = scores[-6:-3]
+    delta = (round(sum(recent)/len(recent) - sum(prev)/len(prev))
+             if prev else None)
+    days = sorted({_parse_ts(e["ts"]).date() for e in rows}, reverse=True)
+    streak = 0
+    for i, d in enumerate(days):
+        if i == 0 or (days[i-1] - d).days == 1:
+            streak += 1
+        else:
+            break
+    return {"count": len(rows), "avg": avg, "delta": delta,
+            "streak_days": streak,
+            "best": max(scores) if scores else 0}
+
+
 def chart(entries: List[Dict], dst: Path) -> Path:
     import matplotlib
     matplotlib.use("Agg")
@@ -49,6 +69,18 @@ def chart(entries: List[Dict], dst: Path) -> Path:
         rows = sorted(rows, key=lambda e: e["ts"])
         ax.plot([_parse_ts(e["ts"]) for e in rows], [e["overall"] for e in rows],
                 marker="o", linewidth=2, label=TECH_LABELS.get(tech, tech))
+    rows_all = sorted(entries, key=lambda e: e["ts"])
+    if len(rows_all) >= 3:
+        ma = [sum(e["overall"] for e in rows_all[max(0,i-2):i+1]) /
+              len(rows_all[max(0,i-2):i+1]) for i in range(len(rows_all))]
+        ax.plot([_parse_ts(e["ts"]) for e in rows_all], ma, color="#facc15",
+                linewidth=2.5, linestyle="--", label="直近3本平均")
+    if rows_all:
+        best = max(rows_all, key=lambda e: e["overall"])
+        ax.annotate(f"ベスト {best['overall']}点",
+                    (_parse_ts(best["ts"]), best["overall"]),
+                    color="#34d399", fontsize=10,
+                    xytext=(6, 8), textcoords="offset points")
     ax.set_ylim(0, 105); ax.set_ylabel("総合スコア", color="#f1f5f9")
     ax.set_title("HockeyMotion 成長グラフ", color="#f1f5f9", fontsize=15)
     ax.tick_params(colors="#94a3b8")
