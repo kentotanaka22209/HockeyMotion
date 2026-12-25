@@ -156,7 +156,9 @@ class SecurityTest(unittest.TestCase):
         for bad in ["https://evil.example.com/v.mp4",
                     "http://cdn.discordapp.com/v.mp4",
                     "https://cdn.discordapp.com.evil.com/v.mp4",
-                    "https://169.254.169.254/latest/meta-data", "", "notaurl"]:
+                    "https://169.254.169.254/latest/meta-data", "", "notaurl",
+                    "https://cdn.discordapp.com:8443/v.mp4",
+                    "https://user:pass@cdn.discordapp.com/v.mp4"]:
             self.assertFalse(security.is_discord_cdn_url(bad), bad)
         with self.assertRaises(ValueError):
             security.require_discord_cdn_url("https://evil.example.com/x")
@@ -748,6 +750,22 @@ class AccuracyTest(unittest.TestCase):
         self.assertGreater(mid[0], 100)  # interpolated, not 0
         self.assertGreater(mid[1], 100)
 
+    def test_edge_extrapolation_and_nonfinite_guard(self):
+        import math
+        import accuracy
+        import pipeline
+        poses = self._synth()
+        # First 5 frames missing + one NaN landmark: edges should
+        # extrapolate (not flat-hold at frame 5) and stay finite.
+        raw = [None] * 5 + poses[5:]
+        raw[20] = dict(raw[20]); raw[20]["r_wrist"] = [math.nan, 0.0, 0.9]
+        refined = accuracy.refine_poses(raw, pipeline.B.POSE_KEYS, 30.0)
+        for p in refined:
+            for v in p.values():
+                self.assertTrue(all(math.isfinite(x) for x in v))
+        self.assertNotEqual(refined[0]["r_wrist"][:2],
+                            refined[5]["r_wrist"][:2])
+
     def test_shooting_metrics_and_text(self):
         import numpy as np
         import accuracy
@@ -1276,6 +1294,6 @@ class CommandConsistencyTest(unittest.TestCase):
     def test_new_commands_registered(self):
         import register_commands
         names = [c["name"] for c in register_commands.COMMANDS]
-        for n in ("goal", "drill", "streak", "report", "checklist"):
+        for n in ("goal", "drill", "streak", "report", "checklist", "badge", "today"):
             self.assertIn(n, names)
         self.assertEqual(len(names), len(set(names)))

@@ -885,3 +885,50 @@ test("checklist by genre with fallback", async () => {
   const bad = JSON.stringify(await (await __test.handleChecklist(ENV, mk("nope"))).json());
   assert.match(bad, /撮影チェック（自動）/);
 });
+
+test("badge lines earned and next hints, malformed safe", () => {
+  const lines = __test.badgeLines([
+    { technique: "crossover", overall: 85, ts: "2026-12-25T00:00:00Z" },
+    null, { overall: "bad" },
+  ], [{ correct: true }]).join("\n");
+  assert.match(lines, /獲得 \*\*3\/9\*\*/);
+  assert.match(lines, /ベスト80点.*✅/);
+  assert.match(lines, /解析10本（あと9本）/);
+  assert.match(__test.badgeLines([], []).join("\n"), /最初のバッジ/);
+});
+
+test("pb/leaderboard/mystats/drill survive malformed rows", async () => {
+  mockFetch((url) => url.includes("history.json") ? { json: { entries: [
+    null, "junk", { user_id: "owner1", technique: "crossover", overall: "bad" },
+    { user_id: "owner1", technique: "crossover", overall: 77, ts: "2026-12-25", axes: {} },
+  ] } } : { json: { entries: [], users: {} } });
+  const mk = name => ({ member: { user: { id: "owner1" } }, data: { name, options: [] } });
+  for (const [fn, name] of [[__test.handlePb, "pb"],
+      [__test.handleLeaderboard, "leaderboard"],
+      [__test.handleMystats, "mystats"], [__test.handleDrill, "drill"]]) {
+    const text = JSON.stringify(await (await fn(ENV, mk(name))).json());
+    assert.doesNotMatch(text, /NaN/, name);
+  }
+  assert.deepEqual(__test.validEntries([null, { overall: 1 }, { overall: NaN }]),
+    [{ overall: 1 }]);
+});
+
+test("today plan reflects done state and weak axis", () => {
+  const now = new Date("2026-12-26T03:00:00Z");
+  const lines = __test.todayLines([
+    { technique: "crossover", overall: 70, ts: "2026-12-26T01:00:00Z",
+      axes: { stance: 80, vision: 40 } },
+    null, { overall: "bad" },
+  ], [], now).join("\n");
+  assert.match(lines, /今日の解析: 済み/);
+  assert.match(lines, /今日のクイズ: まだ/);
+  assert.match(lines, /重点軸: \*\*視野\*\*/);
+  assert.match(__test.todayLines([], [], now).join("\n"), /基準を作ろう/);
+});
+
+test("url allowlist rejects port/userinfo tricks", () => {
+  assert.equal(__test.isDiscordCdnUrl("https://cdn.discordapp.com/a/v.mp4"), true);
+  assert.equal(__test.isDiscordCdnUrl("https://cdn.discordapp.com:8443/v.mp4"), false);
+  assert.equal(__test.isDiscordCdnUrl("https://u:p@cdn.discordapp.com/v.mp4"), false);
+  assert.equal(__test.isYoutubeUrl("https://youtu.be:8443/abc"), false);
+});
