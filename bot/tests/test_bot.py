@@ -785,6 +785,15 @@ class AccuracyTest(unittest.TestCase):
         self.assertIn("シュート指標", accuracy.shooting_text(m))
         self.assertEqual(accuracy.shooting_text(None), "")
 
+    def test_reliability_uses_mean_visibility(self):
+        import accuracy
+        self.assertEqual(accuracy.reliability_grade(
+            0.99, 165, mean_visibility=0.4)["grade"], "低")
+        self.assertEqual(accuracy.reliability_grade(
+            0.99, 165, mean_visibility=0.8)["grade"], "高")
+        self.assertIn("関節信頼度 80%", accuracy.reliability_grade(
+            0.99, 165, mean_visibility=0.8)["label"])
+
     def test_puck_track_synthetic_and_blank_fallback(self):
         import cv2
         import numpy as np
@@ -1297,3 +1306,32 @@ class CommandConsistencyTest(unittest.TestCase):
         for n in ("goal", "drill", "streak", "report", "checklist", "badge", "today"):
             self.assertIn(n, names)
         self.assertEqual(len(names), len(set(names)))
+
+
+class HistorySanitizeTest(unittest.TestCase):
+    def test_load_rejects_nonfinite_out_of_range_and_cleans_axes(self):
+        import history, json, tempfile
+        from pathlib import Path
+        rows=[{"ts":"2026-12-26","technique":"crossover","overall":80,
+               "axes":{"stance":120,"vision":"bad","tempo_release":50},
+               "tags":"#試合前 @everyone"},
+              {"ts":"2026-12-26","technique":"crossover","overall":999},
+              {"ts":"2026-12-26","technique":"crossover","overall":True},
+              {"ts":"2026-12-26","technique":"crossover","overall":float("nan")}]
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"history.json"; path.write_text(json.dumps({"entries":rows}))
+            loaded=history.load(path)
+        self.assertEqual(len(loaded),1)
+        self.assertEqual(loaded[0]["axes"],{"stance":100.0,"tempo_release":50.0})
+        self.assertNotIn("@everyone",loaded[0]["tags"])
+
+
+class CommandSurfaceConsistencyTest(unittest.TestCase):
+    def test_next_consistency_in_help_panels_readme(self):
+        from pathlib import Path
+        root=Path(__file__).resolve().parents[2]
+        for rel in ("worker/index.js","bot/post_panels.py","bot/README.md",
+                    "bot/register_commands.py"):
+            text=(root/rel).read_text(encoding="utf-8")
+            self.assertIn("next",text,rel)
+            self.assertIn("consistency",text,rel)

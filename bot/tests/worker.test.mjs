@@ -932,3 +932,34 @@ test("url allowlist rejects port/userinfo tricks", () => {
   assert.equal(__test.isDiscordCdnUrl("https://u:p@cdn.discordapp.com/v.mp4"), false);
   assert.equal(__test.isYoutubeUrl("https://youtu.be:8443/abc"), false);
 });
+
+
+test("next recommends unseen then neglected technique", () => {
+  const now = new Date("2026-12-26T03:00:00Z");
+  assert.match(__test.nextLines([], now).join("\n"), /基準を作ろう/);
+  const unseen = __test.nextLines([
+    { technique: "crossover", overall: 70, ts: "2026-12-25T00:00:00Z", axes: { vision: 40 } },
+  ], now).join("\n");
+  assert.match(unseen, /フォワードストライド/);
+  assert.match(unseen, /意識する軸: \*\*視野\*\*/);
+  const all = Object.keys({forward_stride:1,crossover:1,stickhandling:1,wrist_shot:1,slap_shot:1,sweep_pass:1})
+    .map((technique,i)=>({technique,overall:60+i,ts:`2026-12-${10+i}T00:00:00Z`}));
+  assert.match(__test.nextLines(all, now).join("\n"), /フォワードストライド/);
+});
+
+
+test("consistency uses median/IQR and finds swing axis", () => {
+  const rows=[60,62,63,64,95].map((overall,i)=>({technique:"crossover",overall,
+    ts:`2026-12-2${i}T00:00:00Z`,axes:{stance:60+i*10,vision:70}}));
+  const text=__test.consistencyLines(rows).join("\n");
+  assert.match(text,/中央値 \*\*63点\*\*/);
+  assert.match(text,/ばらつき最大の軸: \*\*姿勢・膝\*\*/);
+  assert.match(__test.consistencyLines(rows.slice(0,2)).join("\n"),/3本以上/);
+});
+
+
+test("validEntries rejects out-of-range scores; find tolerates bad tags", () => {
+  assert.deepEqual(__test.validEntries([{overall:-1},{overall:101},{overall:50}]),
+    [{overall:50}]);
+  assert.doesNotThrow(()=>__test.entryHaystack({technique:"crossover",tags:"bad",axes:null}));
+});
