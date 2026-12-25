@@ -662,3 +662,54 @@ test("result pro select re-analyzes with chosen template; custom guides", async 
       { values: ["auto"] }), ctx()));
   assert.match(denied.data.content, /所有者か管理者/);
 });
+
+test("verify button grants the verified role via REST", async () => {
+  const calls = mockFetch(() => ({}));
+  const c = ctx();
+  const env = { ...ENV, VERIFIED_ROLE_ID: "role-verified" };
+  const resp = await __test.handleComponent(env,
+    interaction("panel:verify", "newbie1"), c);
+  assert.equal((await body(resp)).type, 5); // deferred ephemeral
+  await Promise.all(c.pending);
+  const grant = calls.find(x =>
+    x.url.includes("/guilds/guild1/members/newbie1/roles/role-verified"));
+  assert.ok(grant, "role grant PUT called");
+  assert.equal(grant.opts.method, "PUT");
+  const edit = calls.find(x => x.url.includes("/messages/@original"));
+  assert.match(JSON.parse(edit.opts.body).content, /認証が完了/);
+});
+
+test("verify button is idempotent for already-verified members", async () => {
+  const calls = mockFetch(() => ({}));
+  const c = ctx();
+  const env = { ...ENV, VERIFIED_ROLE_ID: "role-verified" };
+  const inter = interaction("panel:verify", "member1");
+  inter.member.roles = ["role-verified"];
+  await __test.handleComponent(env, inter, c);
+  await Promise.all(c.pending);
+  assert.ok(!calls.some(x => x.url.includes("/roles/")),
+    "no role grant call");
+  const edit = calls.find(x => x.url.includes("/messages/@original"));
+  assert.match(JSON.parse(edit.opts.body).content, /すでに認証済み/);
+});
+
+test("verify button explains missing VERIFIED_ROLE_ID and 403", async () => {
+  // unset role id: guidance, no grant attempt
+  let calls = mockFetch(() => ({}));
+  let c = ctx();
+  await __test.handleComponent(ENV, interaction("panel:verify", "newbie2"), c);
+  await Promise.all(c.pending);
+  assert.ok(!calls.some(x => x.url.includes("/roles/")));
+  let edit = calls.find(x => x.url.includes("/messages/@original"));
+  assert.match(JSON.parse(edit.opts.body).content, /VERIFIED_ROLE_ID/);
+  // Discord 403 (missing Manage Roles / role hierarchy): friendly notice
+  calls = mockFetch((url) => url.includes("/roles/")
+    ? { ok: false, status: 403, text: '{"message":"Missing Permissions"}' }
+    : {});
+  c = ctx();
+  const env = { ...ENV, VERIFIED_ROLE_ID: "role-verified" };
+  await __test.handleComponent(env, interaction("panel:verify", "newbie3"), c);
+  await Promise.all(c.pending);
+  edit = calls.find(x => x.url.includes("/messages/@original"));
+  assert.match(JSON.parse(edit.opts.body).content, /ロールの管理/);
+});

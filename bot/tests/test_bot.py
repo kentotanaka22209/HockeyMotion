@@ -901,6 +901,17 @@ class ProSelectionUxTest(unittest.TestCase):
                       ["description"])
         self.assertIs(post_panels.PANEL, post_panels.PANELS["form_inbox"])
 
+    def test_verify_panel_button(self):
+        import post_panels
+        panel = post_panels.PANELS["verify"]
+        comps = [c for row in panel["components"]
+                 for c in row["components"]]
+        self.assertEqual([c["custom_id"] for c in comps], ["panel:verify"])
+        self.assertEqual(comps[0]["style"], 3)  # success (green)
+        desc = panel["embeds"][0]["description"]
+        self.assertIn("認証", desc)
+        self.assertIn("全チャンネル", desc)
+
     def test_analyze_descriptions_beginner_friendly(self):
         import register_commands
         analyze = next(c for c in register_commands.COMMANDS
