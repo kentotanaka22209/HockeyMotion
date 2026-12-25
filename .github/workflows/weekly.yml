@@ -6,8 +6,13 @@ on:
     - cron: "0 12 * * 0"
   workflow_dispatch:
 
+# Serialize with analyze/admin so data commit-backs never race.
+concurrency:
+  group: discord-data-write
+  cancel-in-progress: false
+
 permissions:
-  contents: read
+  contents: write  # weekly data backup commit-back
 
 jobs:
   weekly:
@@ -29,6 +34,12 @@ jobs:
 
       - name: Install Python dependencies
         run: pip install -r bot/requirements.txt
+
+      - name: Snapshot data files (history + manifest, keep 8 generations)
+        run: python bot/backup_data.py
+
+      - name: Commit backup
+        run: 'bash bot/commit_back.sh "chore(bot): weekly data backup [skip ci]" bot/backups'
 
       - name: Post weekly summary
         env:
