@@ -56,6 +56,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Mask sensitive inputs in logs
+        env:
+          MASK_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
+        run: |
+          if [ -n "$MASK_INTERACTION_TOKEN" ]; then echo "::add-mask::$MASK_INTERACTION_TOKEN"; fi
+
+
       - name: Install ffmpeg (attachment compression fallback)
         run: |
           sudo apt-get update
@@ -90,3 +97,7 @@ jobs:
           JOB_APPLICATION_ID: ${ inputs.application_id }
           JOB_INTERACTION_TOKEN: ${ inputs.interaction_token }
         run: pip install -q "requests>=2.31" && python bot/notify_failure.py
+
+      - name: Clean up temp files
+        if: always()
+        run: rm -rf /tmp/hm-job-* /tmp/hm-out-* /tmp/weekly /tmp/hm_notified

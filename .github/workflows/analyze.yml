@@ -92,6 +92,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Mask sensitive inputs in logs
+        env:
+          MASK_VIDEO_URL: ${{ inputs.video_url }}
+          MASK_YOUTUBE_URL: ${{ inputs.youtube_url }}
+          MASK_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
+        run: |
+          for v in "$MASK_VIDEO_URL" "$MASK_YOUTUBE_URL" "$MASK_INTERACTION_TOKEN"; do
+            if [ -n "$v" ]; then echo "::add-mask::$v"; fi
+          done
+
+
       - name: Install ffmpeg and MediaPipe system libs
         run: |
           sudo apt-get update
@@ -157,3 +168,7 @@ jobs:
       - name: Commit history.json (merge + rebase retry)
         if: always()
         run: 'bash bot/commit_back.sh "chore(bot): append analysis history [skip ci]" bot/data/history.json'
+
+      - name: Clean up temp files
+        if: always()
+        run: rm -rf /tmp/hm-job-* /tmp/hm-out-* /tmp/weekly /tmp/hm_notified

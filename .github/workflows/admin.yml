@@ -63,6 +63,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Mask sensitive inputs in logs
+        env:
+          MASK_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
+        run: |
+          if [ -n "$MASK_INTERACTION_TOKEN" ]; then echo "::add-mask::$MASK_INTERACTION_TOKEN"; fi
+
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -83,7 +90,9 @@ jobs:
         run: python bot/admin_job.py
 
       - name: Commit manifest.json
-        run: 'bash bot/commit_back.sh "feat(pro): admin ${{ inputs.action }} via Discord [skip ci]" shared/pro_library/manifest.json'
+        env:
+          JOB_ACTION: ${{ inputs.action }}
+        run: 'bash bot/commit_back.sh "feat(pro): admin $JOB_ACTION via Discord [skip ci]" shared/pro_library/manifest.json'
 
       - name: Notify failure to Discord
         if: failure()
@@ -94,3 +103,7 @@ jobs:
           JOB_APPLICATION_ID: ${ inputs.application_id }
           JOB_INTERACTION_TOKEN: ${ inputs.interaction_token }
         run: pip install -q "requests>=2.31" && python bot/notify_failure.py
+
+      - name: Clean up temp files
+        if: always()
+        run: rm -rf /tmp/hm-job-* /tmp/hm-out-* /tmp/weekly /tmp/hm_notified
