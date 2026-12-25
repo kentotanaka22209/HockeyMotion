@@ -6,3 +6,11 @@ Pillow>=10.0
 requests>=2.31
 matplotlib>=3.8
 scipy>=1.11
+# EXPERIMENTAL pose backend (POSE_BACKEND=rtmpose, default off).
+# Uncomment to enable; adds onnxruntime wheel ~28MB + rtmlib's
+# opencv-python (non-headless, ~79MB wheel; needs libgl1, already
+# installed in analyze.yml) and ~41MB model download on first run
+# (cache ~/.cache/rtmlib in Actions). Measured: wrist jitter ~half
+# of MediaPipe, ~52ms/frame with detection every 15 frames.
+# rtmlib>=0.0.13
+# onnxruntime>=1.17

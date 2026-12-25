@@ -131,10 +131,96 @@ def normalize_video(src: Path, dst: Path, start: float = 0.0,
     return dst
 
 
+# COCO-17 index per POSE_KEYS entry (RTMPose output). heel/foot have
+# no COCO equivalent and are synthesized from the ankle below.
+_COCO_MAP = {"nose": 0, "l_eye": 1, "r_eye": 2, "l_ear": 3, "r_ear": 4,
+             "l_shoulder": 5, "r_shoulder": 6, "l_elbow": 7, "r_elbow": 8,
+             "l_wrist": 9, "r_wrist": 10, "l_hip": 11, "r_hip": 12,
+             "l_knee": 13, "r_knee": 14, "l_ankle": 15, "r_ankle": 16}
+RTM_DET_EVERY = 15  # YOLOX person detection cadence (frames)
+
+
+def extract_poses_rtmpose(video_path: Path, focus: str = "center"):
+    """EXPERIMENTAL RTMPose (rtmlib, lightweight) backend.
+
+    Enabled only with POSE_BACKEND=rtmpose; default stays MediaPipe.
+    Measured 2026-12-25 (shared-CPU VM, 165f pro clips): detection
+    100% both backends, wrist jitter (2nd-diff RMS / torso) roughly
+    halved vs MediaPipe, but YOLOX detection every frame costs
+    ~255ms/frame vs MediaPipe ~35ms. Detecting every 15 frames and
+    reusing an expanded keypoint bbox brings it to ~52ms/frame with
+    jitter still well below MediaPipe. No 3D world landmarks, so
+    knees_3d is None (2D knee angle path). Models auto-download to
+    ~/.cache/rtmlib (~41MB lightweight: yolox_tiny 20MB +
+    rtmpose-s 21MB); cache that dir in Actions before enabling.
+    """
+    from rtmlib import Body  # optional dep, see requirements.txt
+
+    mode = os.environ.get("RTMPOSE_MODE", "lightweight")
+    body = Body(mode=mode, backend="onnxruntime", device="cpu")
+    cap = cv2.VideoCapture(str(video_path))
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)); h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    fps = float(cap.get(cv2.CAP_PROP_FPS)) or 30.0
+    focus_x = FOCUS_X.get(focus, 0.5) * w
+    raw: List[Optional[Dict]] = []; frames_bgr: List[np.ndarray] = []
+    prev_center = None; detected = 0; bboxes = None; idx = 0
+    while True:
+        ok, bgr = cap.read()
+        if not ok:
+            break
+        frames_bgr.append(bgr)
+        if idx % RTM_DET_EVERY == 0 or bboxes is None or len(bboxes) == 0:
+            bboxes = body.det_model(bgr)
+        kpts, scores = body.pose_model(bgr, bboxes=bboxes)
+        best = None; best_score = -1e9; best_center = None; best_kp = None
+        if kpts is not None and len(kpts):
+            for kp, sc in zip(kpts, scores):
+                cx = 0.5 * (kp[11][0] + kp[12][0]); cy = 0.5 * (kp[11][1] + kp[12][1])
+                torso_h = float(np.linalg.norm(
+                    np.mean([kp[5], kp[6]], axis=0) - np.mean([kp[11], kp[12]], axis=0)))
+                if torso_h < h * 0.06:
+                    continue
+                vis = float(np.mean([sc[i] for i in (5, 6, 11, 12, 13, 14)]))
+                if prev_center is None:
+                    score = torso_h / h * 2.0 + vis - abs(cx - focus_x) / max(w, 1) * 2.0
+                else:
+                    jump = math.hypot(cx - prev_center[0], cy - prev_center[1]) / max(w, h)
+                    score = vis + torso_h / h * 1.4 - jump * 2.2
+                if score > best_score:
+                    best_score = score; best_center = (cx, cy); best_kp = kp
+                    best = {k: [float(np.clip(kp[i][0], 0, w)),
+                                float(np.clip(kp[i][1], 0, h)),
+                                float(np.clip(sc[i], 0, 1))]
+                            for k, i in _COCO_MAP.items()}
+                    for side in ("l", "r"):  # synthesize heel/foot
+                        ax, ay, ac = best[f"{side}_ankle"]
+                        best[f"{side}_heel"] = [ax, min(h, ay + torso_h * 0.08), ac]
+                        best[f"{side}_foot"] = [ax, min(h, ay + torso_h * 0.12), ac]
+        if best is not None and is_warp(prev_center, best_center, w):
+            best = None; bboxes = None  # force re-detect next frame
+        if best is not None:
+            prev_center = best_center; detected += 1
+            mn = best_kp.min(axis=0); mx = best_kp.max(axis=0)
+            pad = (mx - mn) * 0.25
+            bboxes = np.array([[max(0, mn[0] - pad[0]), max(0, mn[1] - pad[1]),
+                                min(w, mx[0] + pad[0]), min(h, mx[1] + pad[1])]],
+                              dtype=float)
+        raw.append(best); idx += 1
+    cap.release()
+    if detected < 4:
+        raise LowDetectionError(detected, len(raw))
+    smoothed = accuracy.refine_poses(raw, B.POSE_KEYS, fps)
+    knees: List[Optional[Tuple[float, float]]] = [None] * len(raw)
+    return smoothed, knees, frames_bgr, w, h, fps, detected
+
+
 def extract_poses_focus(video_path: Path, focus: str = "center"):
     """MediaPipe PoseLandmarker VIDEO mode; first frame picks the person
     nearest the focus x position, then tracks by continuity.
-    Returns (poses, knees_3d, frames_bgr, w, h, fps, detected)."""
+    Returns (poses, knees_3d, frames_bgr, w, h, fps, detected).
+    POSE_BACKEND=rtmpose switches to the experimental RTMPose path."""
+    if os.environ.get("POSE_BACKEND", "mediapipe").lower() == "rtmpose":
+        return extract_poses_rtmpose(video_path, focus)
     import mediapipe as mp
     from mediapipe.tasks import python as mp_python
     from mediapipe.tasks.python import vision
