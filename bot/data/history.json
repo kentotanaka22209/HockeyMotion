@@ -76,6 +76,40 @@
     "mirror": false,
     "hand": ""
    }
+  },
+  {
+   "id": "a80b63376882",
+   "genre": "skate_handling",
+   "ts": "2026-12-25T14:21:29+00:00",
+   "technique": "stickhandling",
+   "overall": 90,
+   "axes": {
+    "stance": 77,
+    "rom_power": 100,
+    "vision": 100,
+    "tempo_release": 100,
+    "stability": 72
+   },
+   "summary": {
+    "look_up_ratio": 1.0,
+    "avg_knee_angle": 151.0,
+    "dribble_hz": 2.93,
+    "weight_transfer_vel": 3.737,
+    "quick_release_ms": 1233.3
+   },
+   "shooting": null,
+   "message_url": "https://discord.com/channels/1585884257161711710/1586026100717256714/1586026103624171530",
+   "user_id": "963912153482543164",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586025842369237022/IMG_0665.mov?ex=6b2fcd2b&is=6b2e7bab&hm=ef6e5d7d88cf6cc027e77dbead45dac919079bdc40f2df8751df1b7c6159859a&",
+    "filename": "IMG_0665.mov",
+    "drill": "skate_handling",
+    "focus": "center",
+    "start": "",
+    "end": "",
+    "mirror": false,
+    "hand": ""
+   }
   }
  ]
 }
