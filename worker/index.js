@@ -51,7 +51,7 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   skate_handling: ["stickhandling", "crossover", "forward_stride"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export", "sessions", "peak", "volume", "recovery", "distribution"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export", "sessions", "peak", "volume", "recovery", "distribution", "weekday", "balance"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -415,6 +415,8 @@ const COMMAND_CHANNELS = {
   export: ["growth_log", "home", "private", "thread"],
   recovery: ["growth_log", "home", "private", "thread"],
   distribution: ["growth_log", "home", "private", "thread"],
+  balance: ["growth_log", "home", "private", "thread"],
+  weekday: ["growth_log", "home", "private", "thread"],
   volume: ["growth_log", "home", "private", "thread"],
   peak: ["growth_log", "home", "private", "thread"],
   sessions: ["growth_log", "home", "private", "thread"],
@@ -1503,6 +1505,43 @@ async function handleDistribution(env, interaction){
   return embedReply("📈 スコア分布", distributionLines(mine).join("\n"), COLOR_BLUE, true);
 }
 
+// /weekday: own count/average by JST weekday.
+function weekdayLines(entries){
+  const rows=validEntries(entries);
+  if(!rows.length) return ["記録がまだありません。まず `/analyze` で1本撮ろう。"];
+  const names=["日","月","火","水","木","金","土"];
+  const groups=Array.from({length:7},()=>[]);
+  for(const e of rows){ const d=jstDay(e.ts); const wd=new Date(d+"T00:00:00Z").getUTCDay(); groups[wd].push(e.overall); }
+  const lines=[];
+  for(let i=0;i<7;i++){ const g=groups[i]; if(g.length) lines.push(`${names[i]}曜 ${"█".repeat(Math.min(20,g.length))} ${g.length}本 平均${(g.reduce((a,b)=>a+b,0)/g.length).toFixed(1)}点`); }
+  const best=groups.map((g,i)=>[g.length?(g.reduce((a,b)=>a+b,0)/g.length):-1,i]).sort((a,b)=>b[0]-a[0])[0];
+  lines.push(`一番平均が高いのは**${names[best[1]]}曜**。曜日より継続は \`/streak\`、量は \`/volume\`。`);
+  return lines;
+}
+async function handleWeekday(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("📅 曜日別", weekdayLines(mine).join("\n"), COLOR_BLUE, true);
+}
+// /balance: own technique mix + least-practiced suggestion.
+function balanceLines(entries){
+  const rows=validEntries(entries).filter(e=>TECH_LABELS[e.technique]);
+  if(!rows.length) return ["記録がまだありません。まず `/analyze` で1本撮ろう。"];
+  const lines=[];
+  for(const [tech,label] of Object.entries(TECH_LABELS)){
+    const g=rows.filter(e=>e.technique===tech);
+    const pct=Math.round(g.length/rows.length*100);
+    lines.push(`${label} ${"█".repeat(Math.round(pct/5))} ${g.length}本 (${pct}%)`+(g.length?` 平均${(g.reduce((a,e)=>a+e.overall,0)/g.length).toFixed(1)}点`:""));
+  }
+  const least=Object.keys(TECH_LABELS).sort((a,b)=>rows.filter(e=>e.technique===a).length-rows.filter(e=>e.technique===b).length)[0];
+  lines.push(`一番少ないのは**${TECH_LABELS[least]}**。次の一本は \`/next\` でも確認できる。`);
+  return lines;
+}
+async function handleBalance(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("⚖️ 種目バランス", balanceLines(mine).join("\n"), COLOR_BLUE, true);
+}
 // /checklist: pre-shoot checklist by genre (anywhere, ephemeral).
 const SHOOT_CHECKLISTS = {
   skate: ["横〜斜め45度から全身（頭〜スケート靴）が入る距離", "カメラ固定・水平、ズームしすぎない", "10秒程度、同じ動作を3回以上"],
@@ -1599,7 +1638,7 @@ function handleHelp() {
         "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
         "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
         "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
-        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/sessions` 日別セッション・`/peak` ピーク・`/volume` 練習量・`/recovery` 休み方・`/distribution` スコア分布・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
+        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/sessions` 日別セッション・`/peak` ピーク・`/volume` 練習量・`/recovery` 休み方・`/distribution` スコア分布・`/weekday` 曜日別・`/balance` 種目バランス・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
       ].join("\n\n") }],
     components: [
       { type: 1, components: [{
@@ -2309,7 +2348,7 @@ function handleComponent(env, interaction, ctx) {
     const cat = interaction.data?.values?.[0] ?? "analyze";
     const texts = {
       analyze: "🎯 **動画解析**\n①🔒専用チャンネルを作る ②その中で `/analyze` に動画添付（必須は動画だけ） ③数分待つ。\nジャンル・比べる相手・利き手は任意。15秒程度・全身が大きく映る動画が精度◎。",
-      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分、`/goal` 目標までの差と到達目安、\`/drill\` 弱点軸メニュー、`/streak` 14日継続カレンダー、`/report` 7/28日レポート、`/today` 今日やること、`/next` 次に撮る1本、`/consistency` スコア安定度、`/forecast` スコア予測、`/axis` 5軸プロフィール、`/plan` 週間プラン、`/season` 月別サマリー、`/milestone` 次のマイルストーン、`/calendar` 28日活動カレンダー、`/export` 直近30本CSV、`/sessions` 日別セッション、`/peak` ピーク記録、`/volume` 練習量、`/recovery` 休み方の目安、`/distribution` スコア分布、`/warmup` ウォームアップ、`/badge` 実績バッジ、`/checklist` 撮影チェック（📈-growth-log）。",
+      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分、`/goal` 目標までの差と到達目安、\`/drill\` 弱点軸メニュー、`/streak` 14日継続カレンダー、`/report` 7/28日レポート、`/today` 今日やること、`/next` 次に撮る1本、`/consistency` スコア安定度、`/forecast` スコア予測、`/axis` 5軸プロフィール、`/plan` 週間プラン、`/season` 月別サマリー、`/milestone` 次のマイルストーン、`/calendar` 28日活動カレンダー、`/export` 直近30本CSV、`/sessions` 日別セッション、`/peak` ピーク記録、`/volume` 練習量、`/recovery` 休み方の目安、`/distribution` スコア分布、`/weekday` 曜日別、`/balance` 種目バランス、`/warmup` ウォームアップ、`/badge` 実績バッジ、`/checklist` 撮影チェック（📈-growth-log）。",
       iq: "🧠 **IQ・試合**\n`/quiz` 戦術4択（どこでも可）、`/iq` YouTubeプロ試合の解説、`/match` 自分の試合クリップ分析（🧠-match-iqか専用チャンネル）。",
       voice: VOICE_GUIDE,
       share: "🌐 **共有**\n解析結果は専用チャンネル内だけ。結果下のボタンでDM送信・全体共有（確認ステップあり、実体コピーなので専用チャンネルを消しても残ります）。",
@@ -2512,7 +2551,7 @@ export default {
         user_id: userId(interaction) });
       const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport, sessions: handleSessions, peak: handlePeak, volume: handleVolume, recovery: handleRecovery, distribution: handleDistribution,
+               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport, sessions: handleSessions, peak: handlePeak, volume: handleVolume, recovery: handleRecovery, distribution: handleDistribution, balance: handleBalance, weekday: handleWeekday,
              }[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
@@ -2566,7 +2605,7 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
-  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, handleWarmup, WARMUPS, handleSeason, seasonLines, handleMilestone, milestoneLines, handleCalendar, calendarLines, handleExport, exportLines, handleSessions, sessionLines, handlePeak, peakLines, handleVolume, volumeLines, handleRecovery, recoveryLines, handleDistribution, distributionLines, maxOf, minOf, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
+  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, handleWarmup, WARMUPS, handleSeason, seasonLines, handleMilestone, milestoneLines, handleCalendar, calendarLines, handleExport, exportLines, handleSessions, sessionLines, handlePeak, peakLines, handleVolume, volumeLines, handleRecovery, recoveryLines, handleDistribution, distributionLines, handleBalance, balanceLines, handleWeekday, weekdayLines, maxOf, minOf, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
