@@ -93,14 +93,22 @@ test("mirror button by stranger is refused", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("genre select replies with drill guidance", async () => {
+test("genre select is remembered and auto-applied to /analyze", async () => {
   mockFetch(() => ({}));
   const resp = await __test.handleComponent(ENV,
-    interaction("panel:genre", "owner1", { values: ["skate_handling"] }),
+    interaction("panel:genre", "genre-user", { values: ["skate_handling"] }),
     ctx());
   const data = await body(resp);
   assert.match(data.data.content, /スケート\+ハンドリング/);
-  assert.match(data.data.content, /skate_handling/);
+  assert.match(data.data.content, /覚えました/);
+  assert.match(data.data.content, /動画を添付するだけ/);
+  // drill omitted -> cached genre, consumed one-shot
+  const inter = { channel_id: "chan1", member: { user: { id: "genre-user" } },
+                  data: { name: "analyze", options: [] } };
+  assert.deepEqual(__test.resolveDrill(ENV, inter),
+    { drill: "skate_handling", source: "panel" });
+  assert.deepEqual(__test.resolveDrill(ENV, inter),
+    { drill: "", source: "auto" });
 });
 
 test("signed PING passes, bad signature is 401", async () => {
@@ -495,4 +503,150 @@ test("maintenance mode refuses signed /analyze before dispatch", async () => {
   assert.equal(data.data.flags, 64);
   assert.match(data.data.content, /メンテナンス中/);
   assert.equal(calls.length, 0); // no workflow dispatch
+});
+
+// ---- UX: genre cache priority, channel routing, pro selection ----
+
+const FORM = "1585889365706547200", MATCH = "1585889368088911916",
+      GROWTH = "1585889371859722421", HOME = "1585967197094805616";
+const cmdIn = (name, channel_id, user = "owner1", options = []) => ({
+  type: 2, application_id: "app", token: "tok", channel_id,
+  guild_id: "guild1", member: { user: { id: user } },
+  data: { name, options },
+});
+
+test("resolveDrill: explicit drill > panel cache > channel default > auto", () => {
+  const now = 1_700_000_000_000;
+  __test.setGenrePreference("prio-user", "skate", now);
+  const env = { ...ENV, CHANNEL_GENRE_MAP: JSON.stringify({ [FORM]: "passing" }) };
+  const explicit = cmdIn("analyze", FORM, "prio-user",
+    [{ name: "drill", value: "shooting" }]);
+  assert.deepEqual(__test.resolveDrill(env, explicit, now),
+    { drill: "shooting", source: "option" });
+  // cache still there (explicit did not consume it)
+  assert.deepEqual(__test.resolveDrill(env, cmdIn("analyze", FORM, "prio-user"), now),
+    { drill: "skate", source: "panel" });
+  // consumed -> channel default
+  assert.deepEqual(__test.resolveDrill(env, cmdIn("analyze", FORM, "prio-user"), now),
+    { drill: "passing", source: "channel" });
+  // expired cache -> auto
+  __test.setGenrePreference("prio-user", "skate", now);
+  assert.deepEqual(__test.resolveDrill(ENV, cmdIn("analyze", FORM, "prio-user"),
+    now + 16 * 60_000), { drill: "", source: "auto" });
+});
+
+test("channel gate guides commands to their channel", async () => {
+  mockFetch(() => ({}));
+  // /analyze in match-iq -> guided to form-inbox (link included)
+  const guided = await body(await __test.checkChannelGate(ENV,
+    cmdIn("analyze", MATCH)));
+  assert.equal(guided.data.flags, 64);
+  assert.match(guided.data.content, new RegExp(`<#${FORM}>`));
+  assert.match(guided.data.content, /プライベート解析/);
+  // right places pass
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("analyze", FORM)), null);
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("analyze", HOME)), null);
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("iq", MATCH)), null);
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("match", MATCH)), null);
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("pb", GROWTH)), null);
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("mystats", GROWTH)), null);
+  // /iq in form-inbox and /pb in match-iq are guided
+  assert.match((await body(await __test.checkChannelGate(ENV,
+    cmdIn("iq", FORM)))).data.content, new RegExp(`<#${MATCH}>`));
+  assert.match((await body(await __test.checkChannelGate(ENV,
+    cmdIn("leaderboard", MATCH)))).data.content, new RegExp(`<#${GROWTH}>`));
+  // help/pro/quiz anywhere; admin exempt (lockout safety)
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("help", MATCH)), null);
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("quiz", FORM)), null);
+  assert.equal(await __test.checkChannelGate(ENV,
+    cmdIn("analyze", MATCH, "admin1")), null);
+});
+
+test("channel gate: private channels and their threads pass, others guided", async () => {
+  mockFetch((url) => {
+    if (url.includes("/channels/priv1"))
+      return { text: JSON.stringify({ name: "private-owner-1234", parent_id: "cat1", type: 0 }) };
+    if (url.includes("/channels/thr1"))
+      return { text: JSON.stringify({ name: "解析 v.mp4", parent_id: FORM, type: 11 }) };
+    if (url.includes("/channels/chat1"))
+      return { text: JSON.stringify({ name: "雑談", parent_id: "cat2", type: 0 }) };
+    return {};
+  });
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("analyze", "priv1")), null);
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("iq", "priv1")), null);
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("analyze", "thr1")), null);
+  const guided = await body(await __test.checkChannelGate(ENV,
+    cmdIn("analyze", "chat1")));
+  assert.match(guided.data.content, /このチャンネルでは使えません/);
+  // lookup failure fails open
+  mockFetch(() => ({ ok: false, status: 500, text: "err" }));
+  assert.equal(await __test.checkChannelGate(ENV, cmdIn("analyze", "unknown9")), null);
+});
+
+test("pro selection gate: custom needs pro_video, template needs choice", async () => {
+  mockFetch(() => ({}));
+  const att = { v1: { url: "https://cdn.discordapp.com/a/v.mp4",
+                       filename: "v.mp4", content_type: "video/mp4", size: 1000 },
+                p1: { url: "https://cdn.discordapp.com/a/pro.mp4",
+                      filename: "pro.mp4", content_type: "video/mp4", size: 1000 } };
+  const analyze = (user, options) => ({ ...cmdIn("analyze", FORM, user, options),
+    data: { name: "analyze", options, resolved: { attachments: att } } });
+  const noPro = await body(__test.checkAnalyzeGate(ENV, analyze("pro-u1", [
+    { name: "video", value: "v1" }, { name: "pro_mode", value: "custom" }])));
+  assert.match(noPro.data.content, /pro_video/);
+  const noTpl = await body(__test.checkAnalyzeGate(ENV, analyze("pro-u2", [
+    { name: "video", value: "v1" }, { name: "pro_mode", value: "template" }])));
+  assert.match(noTpl.data.content, /pro_template/);
+  assert.equal(__test.checkAnalyzeGate(ENV, analyze("pro-u3", [
+    { name: "video", value: "v1" }, { name: "pro_mode", value: "custom" },
+    { name: "pro_video", value: "p1" }])), null);
+  // attachment alone implies custom; template choice alone implies template
+  assert.deepEqual(__test.resolveProSelection({}, { url: "x" }),
+    { mode: "custom", template: "" });
+  assert.deepEqual(__test.resolveProSelection(
+    { pro_template: "pro_wrist_shot_side" }, null),
+    { mode: "template", template: "pro_wrist_shot_side" });
+  assert.deepEqual(__test.resolveProSelection({}, null),
+    { mode: "auto", template: "" });
+});
+
+test("result pro select re-analyzes with chosen template; custom guides", async () => {
+  const calls = mockFetch((url) => url.includes("history.json")
+    ? { json: { entries: [{ id: "entry1", user_id: "owner1",
+        source: { video_url: "https://cdn.discordapp.com/attachments/1/2/v.mp4",
+                  filename: "v.mp4", drill: "handling", focus: "center",
+                  pro_mode: "custom",
+                  pro_video_url: "https://cdn.discordapp.com/attachments/1/3/pro.mp4",
+                  pro_filename: "pro.mp4" } }] } }
+    : {});
+  const c = ctx();
+  const resp = await __test.handleComponent(ENV,
+    interaction("result:pro:entry1:owner1", "owner1",
+      { values: ["template:pro_handling_front"] }), c);
+  assert.equal((await body(resp)).type, 5);
+  await Promise.all(c.pending);
+  const dispatch = calls.find(x => x.url.includes("analyze.yml"));
+  assert.ok(dispatch, "analyze.yml dispatched");
+  const inputs = JSON.parse(dispatch.opts.body).inputs;
+  assert.equal(inputs.pro_mode, "template");
+  assert.equal(inputs.pro_template, "pro_handling_front");
+  assert.equal(inputs.pro_video_url, ""); // custom pro dropped
+  assert.equal(inputs.video_url,
+    "https://cdn.discordapp.com/attachments/1/2/v.mp4");
+  // custom choice / button: guidance, no dispatch
+  const before = calls.length;
+  const guide = await body(await __test.handleComponent(ENV,
+    interaction("result:pro:entry1:owner1", "owner1", { values: ["custom"] }),
+    ctx()));
+  assert.match(guide.data.content, /pro_mode/);
+  assert.match(guide.data.content, /pro_video/);
+  const guide2 = await body(await __test.handleComponent(ENV,
+    interaction("result:pro-custom:entry1:owner1", "owner1"), ctx()));
+  assert.match(guide2.data.content, /自前プロ/);
+  assert.equal(calls.length, before);
+  // stranger refused
+  const denied = await body(await __test.handleComponent(ENV,
+    interaction("result:pro:entry1:owner1", "stranger",
+      { values: ["auto"] }), ctx()));
+  assert.match(denied.data.content, /所有者か管理者/);
 });

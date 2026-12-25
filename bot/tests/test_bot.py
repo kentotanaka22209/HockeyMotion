@@ -805,3 +805,80 @@ class AccuracyTest(unittest.TestCase):
                "shooting": {"release_time_ms": 300}}
         entry = history.make_entry(doc, user_id="u1")
         self.assertEqual(entry["shooting"]["release_time_ms"], 300)
+
+
+class ProSelectionUxTest(unittest.TestCase):
+    def test_analyze_pro_options_registered(self):
+        import register_commands
+        analyze = next(c for c in register_commands.COMMANDS
+                       if c["name"] == "analyze")
+        opts = {o["name"]: o for o in analyze["options"]}
+        self.assertEqual([c["value"] for c in opts["pro_mode"]["choices"]],
+                         ["auto", "template", "custom"])
+        self.assertIn("pro_handling_front",
+                      [c["value"] for c in opts["pro_template"]["choices"]])
+        self.assertEqual(opts["pro_video"]["type"], 11)  # attachment
+        # drill stays optional (panel genre cache fills it in)
+        self.assertFalse(opts["drill"]["required"])
+
+    def test_load_pro_template_known_and_unknown(self):
+        import pipeline
+        doc, video, template = pipeline.load_pro_template(
+            "pro_handling_front")
+        self.assertIsNotNone(doc)
+        self.assertTrue(video.exists())
+        self.assertEqual(template["technique"], "stickhandling")
+        doc, video, template = pipeline.load_pro_template("no_such_id")
+        self.assertEqual((doc, video, template), (None, None, None))
+
+    def test_result_components_pro_select_and_custom_button(self):
+        import run_job
+        rows = run_job.result_components(
+            "entry1", "stickhandling", 80, "owner1",
+            templates=[{"id": "pro_handling_front", "title": "ハンドリング"},
+                       {"id": "pro_custom_x", "title": "外部",
+                        "video_url": "https://example.com/v.mp4"}])
+        self.assertEqual(len(rows), 3)
+        select = rows[1]["components"][0]
+        self.assertEqual(select["custom_id"], "result:pro:entry1:owner1")
+        values = [o["value"] for o in select["options"]]
+        self.assertEqual(values, ["auto", "template:pro_handling_front",
+                                  "template:pro_custom_x", "custom"])
+        self.assertIn("比較対象を変更", select["placeholder"])
+        btn = rows[2]["components"][0]
+        self.assertEqual(btn["custom_id"], "result:pro-custom:entry1:owner1")
+        # same-technique templates come from the manifest by default
+        defaults = run_job.pro_templates_for("stickhandling")
+        self.assertTrue(any(t["id"] == "pro_handling_front"
+                            for t in defaults))
+
+    def test_source_and_capture_memo_carry_pro_selection(self):
+        import argparse
+        import run_job
+        args = argparse.Namespace(
+            video_url="https://cdn.discordapp.com/a/v.mp4",
+            filename="v.mp4", youtube_url="", drill="handling",
+            start="", end="", focus="center", hand="right", mirror=False,
+            pro_mode="custom", pro_template="",
+            pro_video_url="https://cdn.discordapp.com/a/pro.mp4",
+            pro_filename="pro.mp4")
+        source = run_job.source_from_args(args)
+        self.assertEqual(source["pro_mode"], "custom")
+        self.assertEqual(source["pro_video_url"],
+                         "https://cdn.discordapp.com/a/pro.mp4")
+        import failed_jobs
+        entry = failed_jobs.make_entry("analyze", source, "u1")
+        self.assertEqual(entry["source"]["pro_mode"], "custom")
+        memo = run_job.capture_memo(
+            {"detection_rate": 1.0, "detected": 10, "frame_count": 10,
+             "genre": "handling", "hand": "right", "mirror": False,
+             "pro_label": "自前プロ", "pro_available": True})
+        self.assertIn("比較対象 自前プロ", memo)
+
+    def test_panel_genre_wording(self):
+        import post_panels
+        select = post_panels.PANEL["components"][0]["components"][0]
+        self.assertIn("動画添付だけ", select["placeholder"])
+        desc = post_panels.PANEL["embeds"][0]["description"]
+        self.assertIn("15分保持", desc)
+        self.assertIn("pro_mode", desc)
