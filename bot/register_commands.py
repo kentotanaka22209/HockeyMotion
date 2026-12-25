@@ -1,0 +1,116 @@
+"""Slash command definitions for the serverless (Interactions Endpoint) bot.
+
+Default: print the command JSON (registration is done separately).
+With --apply: PUT the definitions to Discord using env DISCORD_TOKEN and
+DISCORD_APPLICATION_ID; set DISCORD_GUILD_ID for instant guild-scoped sync,
+omit it for global registration (up to 1h to propagate).
+
+  python register_commands.py            # JSONを出力
+  DISCORD_TOKEN=... DISCORD_APPLICATION_ID=... DISCORD_GUILD_ID=... \
+      python register_commands.py --apply
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+# Discord option types: 3=string, 10=number, 11=attachment
+DRILL_CHOICES = [
+    {"name": "自動分類", "value": "auto"},
+    {"name": "フォワードストライド", "value": "forward_stride"},
+    {"name": "クロスオーバー", "value": "crossover"},
+    {"name": "スティックハンドリング", "value": "stickhandling"},
+    {"name": "リストショット", "value": "wrist_shot"},
+    {"name": "スラップショット", "value": "slap_shot"},
+    {"name": "スイープパス", "value": "sweep_pass"},
+]
+FOCUS_CHOICES = [
+    {"name": "左", "value": "left"},
+    {"name": "中央", "value": "center"},
+    {"name": "右", "value": "right"},
+]
+
+COMMANDS = [
+    {
+        "name": "analyze",
+        "description": "動画を解析して骨格・スコア・プロ比較を返す",
+        "type": 1,
+        "options": [
+            {"name": "video", "description": "解析する動画",
+             "type": 11, "required": True},
+            {"name": "drill", "description": "種目（省略で自動分類）",
+             "type": 3, "required": False, "choices": DRILL_CHOICES},
+            {"name": "start", "description": "開始秒",
+             "type": 10, "required": False, "min_value": 0},
+            {"name": "end", "description": "終了秒",
+             "type": 10, "required": False, "min_value": 0},
+            {"name": "focus", "description": "自分が映る位置",
+             "type": 3, "required": False, "choices": FOCUS_CHOICES},
+        ],
+    },
+    {
+        "name": "iq",
+        "description": "プロの試合動画（YouTube URL）を戦術解説",
+        "type": 1,
+        "options": [
+            {"name": "youtube_url", "description": "YouTube動画URL",
+             "type": 3, "required": True},
+            {"name": "start", "description": "開始秒",
+             "type": 10, "required": False, "min_value": 0},
+            {"name": "end", "description": "終了秒",
+             "type": 10, "required": False, "min_value": 0},
+        ],
+    },
+    {
+        "name": "match",
+        "description": "自分の試合切り抜きを戦術・判断分析",
+        "type": 1,
+        "options": [
+            {"name": "video", "description": "試合クリップ（60秒以内推奨）",
+             "type": 11, "required": True},
+        ],
+    },
+]
+
+
+def apply_commands() -> int:
+    import requests
+    token = os.environ.get("DISCORD_TOKEN", "").strip()
+    app_id = os.environ.get("DISCORD_APPLICATION_ID", "").strip()
+    guild_id = os.environ.get("DISCORD_GUILD_ID", "").strip()
+    if not token or not app_id:
+        print("DISCORD_TOKEN と DISCORD_APPLICATION_ID が必要です", file=sys.stderr)
+        return 1
+    if not token.lower().startswith("bot "):
+        token = f"Bot {token}"
+    if guild_id:
+        url = (f"https://discord.com/api/v10/applications/{app_id}"
+               f"/guilds/{guild_id}/commands")
+    else:
+        url = f"https://discord.com/api/v10/applications/{app_id}/commands"
+    resp = requests.put(url, json=COMMANDS,
+                        headers={"Authorization": token}, timeout=30)
+    print(f"PUT {url} -> {resp.status_code}")
+    if not resp.ok:
+        print(resp.text[:500], file=sys.stderr)
+        return 1
+    for cmd in resp.json():
+        print(f"registered /{cmd['name']} id={cmd['id']}")
+    return 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--apply", action="store_true",
+                   help="Discord APIへ登録する（既定はJSON出力のみ）")
+    args = p.parse_args()
+    if args.apply:
+        return apply_commands()
+    print(json.dumps(COMMANDS, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

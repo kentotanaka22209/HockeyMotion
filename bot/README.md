@@ -36,6 +36,67 @@ docker compose logs -f
   空だとグローバル同期（反映まで最大1時間）
 - 履歴DBはDockerボリューム `bot-data` に保存される
 
+## セットアップ（サーバーレス構成・推し）
+
+常駐サーバーなし・完全無料・クレジットカード不要の構成。
+Discordスラッシュコマンド → Cloudflare Worker（Interactions Endpoint）→
+GitHub Actions（`analyze.yml`）で解析 → Bot REST APIでスレッドに結果投稿。
+解析開始までActionsの起動で1〜2分余計にかかる。
+
+```
+Discord /analyze
+  -> worker/index.js（署名検証、deferred応答、workflow_dispatch）
+  -> .github/workflows/analyze.yml（ffmpeg+MediaPipe、bot/run_job.py）
+  -> スレッド作成＋4点セット投稿＋元のメッセージを「完了」に編集
+```
+
+### 必要なsecret一覧
+
+| 置き場所 | 名前 | 取得先 |
+|---|---|---|
+| Cloudflare Worker secret | `GH_TOKEN` | GitHub Settings > Developer settings > Fine-grained tokens。このリポジトリ限定・Actions: Read and write |
+| Cloudflare Worker var | `DISCORD_PUBLIC_KEY` | Discord Developer Portal > アプリ > General Information > Public Key（公開値） |
+| GitHub Actions secret | `DISCORD_TOKEN` | Discord Developer Portal > アプリ > Bot > Reset Token |
+| GitHub Actions secret | `GEMINI_API_KEY`（任意） | Google AI Studio。/iq /match と改善キュー生成用 |
+
+### 手順
+
+1. **GitHub secrets登録**: リポジトリ Settings > Secrets and variables >
+   Actions > New repository secret で `DISCORD_TOKEN`（と任意で
+   `GEMINI_API_KEY`）を登録
+2. **Cloudflare Workerデプロイ**: 無料アカウント作成（クレカ不要）後、
+   ```bash
+   cd worker
+   # wrangler.toml の DISCORD_PUBLIC_KEY を自分のアプリの値に書き換える
+   npx wrangler login
+   npx wrangler secret put GH_TOKEN
+   npx wrangler deploy
+   ```
+   デプロイ後に表示されるURL（`https://hockeymotion-discord.<subdomain>.workers.dev`）を控える
+3. **Interactions Endpoint URL設定**: Discord Developer Portal > アプリ >
+   General Information > Interactions Endpoint URL に
+   `https://hockeymotion-discord.<subdomain>.workers.dev/interactions`
+   を入れて保存（DiscordがPINGで検証する。Workerが動いていないと保存できない）
+4. **スラッシュコマンド登録**:
+   ```bash
+   cd bot
+   DISCORD_TOKEN=... DISCORD_APPLICATION_ID=... DISCORD_GUILD_ID=... \
+     python register_commands.py --apply
+   ```
+   `DISCORD_GUILD_ID` を付けるとそのサーバーへ即時反映、省略でグローバル登録
+   （反映まで最大1時間）。引数なし実行はコマンド定義JSONの出力のみ
+5. Discordで `/analyze` に動画を投げて動作確認。
+   「考え中…」の後にスレッドへ結果が投稿されれば成功
+
+注意:
+- interaction tokenはworkflow_dispatchのinputとして渡るため、公開リポジトリでは
+  Actions実行画面から見える可能性がある（有効期限15分、その間はBot名義で
+  元メッセージ編集・フォローアップ投稿が可能な値）。気になる場合は
+  リポジトリをprivateにするか、暗号化して渡す改修を検討
+- 履歴DB（自己ベスト比）はActions cacheで引き継ぐベストエフォート。
+  キャッシュが消えると自己ベスト比較だけリセットされる
+- 同時実行はconcurrencyで直列化（後から来た分はキュー待ち）
+
 ## ローカル実行（開発）
 
 ```bash
@@ -50,7 +111,11 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
 
 ## 構成
 
-- `main.py` — discord.py Bot本体（スラッシュコマンド、直列キュー、スレッド返却）
+- `main.py` — discord.py Bot本体（常駐版。スラッシュコマンド、直列キュー、スレッド返却）
+- `run_job.py` — サーバーレス版ジョブ実行（Actions上で1コマンド処理、REST投稿）
+- `register_commands.py` — スラッシュコマンド定義JSON出力／登録
+- `../worker/index.js` — Cloudflare Worker（Interactions Endpoint）
+- `../.github/workflows/analyze.yml` — 解析ジョブのworkflow_dispatch定義
 - `pipeline.py` — 正規化・骨格抽出・種目分類・DTW・採点
   （`scripts/build_pro_library.py` の抽出・採点実装を流用）
 - `render.py` — 骨格オーバーレイMP4 / プロ比較MP4 / スコアカードPNG / 改善キュー

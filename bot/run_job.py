@@ -1,0 +1,267 @@
+"""Serverless job runner: one Discord command per process (GitHub Actions).
+
+Flow: Cloudflare Worker receives the slash command, defers, and dispatches
+.github/workflows/analyze.yml with the command payload as workflow inputs.
+This script downloads the video, runs pipeline/render (or Gemini for
+/iq /match), creates a thread, posts the deliverables, and edits the
+original deferred message to a completion note.
+
+Inputs come from JOB_* environment variables (set by the workflow from
+workflow_dispatch inputs) or CLI flags for local testing:
+
+  python run_job.py --command analyze --video-file sample.mp4 --dry-run
+  python run_job.py --command iq --youtube-url https://... --dry-run
+
+Secrets (env only, never CLI): DISCORD_TOKEN, GEMINI_API_KEY (optional).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+API = "https://discord.com/api/v10"
+CHUNK = 1900
+
+
+def _auth_header() -> Dict[str, str]:
+    token = os.environ.get("DISCORD_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("DISCORD_TOKEN env is required")
+    if not token.lower().startswith("bot "):
+        token = f"Bot {token}"
+    return {"Authorization": token}
+
+
+def _request(method: str, url: str, **kw) -> requests.Response:
+    headers = {**_auth_header(), **kw.pop("headers", {})}
+    for attempt in range(3):
+        resp = requests.request(method, url, headers=headers, timeout=120, **kw)
+        if resp.status_code == 429 and attempt < 2:
+            import time
+            time.sleep(float(resp.json().get("retry_after", 2)) + 0.5)
+            continue
+        return resp
+    return resp
+
+
+def create_thread(channel_id: str, name: str) -> str:
+    """Create a public thread in the channel; fall back to the channel
+    itself (e.g. command was run inside a thread already)."""
+    resp = _request("POST", f"{API}/channels/{channel_id}/threads",
+                    json={"name": name[:100], "type": 11,
+                          "auto_archive_duration": 1440})
+    if resp.ok:
+        return resp.json()["id"]
+    print(f"thread create failed ({resp.status_code}), posting to channel",
+          file=sys.stderr)
+    return channel_id
+
+
+def post_message(channel_id: str, content: str,
+                 files: Optional[List[Path]] = None) -> Dict:
+    if files:
+        payload = {"content": content[:2000]}
+        multipart = {f"files[{i}]": (p.name, p.read_bytes())
+                     for i, p in enumerate(files)}
+        resp = _request("POST", f"{API}/channels/{channel_id}/messages",
+                        data={"payload_json": json.dumps(payload)},
+                        files=multipart)
+    else:
+        resp = _request("POST", f"{API}/channels/{channel_id}/messages",
+                        json={"content": content[:2000]})
+    if not resp.ok:
+        raise RuntimeError(f"Discord post failed {resp.status_code}: {resp.text[:300]}")
+    return resp.json()
+
+
+def post_long(channel_id: str, text: str):
+    for i in range(0, max(len(text), 1), CHUNK):
+        post_message(channel_id, text[i:i + CHUNK])
+
+
+def edit_original(application_id: str, interaction_token: str, content: str):
+    """Edit the deferred interaction response (webhook form, no bot auth)."""
+    if not application_id or not interaction_token:
+        return
+    resp = requests.patch(
+        f"{API}/webhooks/{application_id}/{interaction_token}/messages/@original",
+        json={"content": content[:2000]}, timeout=30)
+    if not resp.ok:
+        print(f"edit @original failed {resp.status_code}: {resp.text[:200]}",
+              file=sys.stderr)
+
+
+def download(url: str, dst: Path) -> Path:
+    with requests.get(url, stream=True, timeout=300) as resp:
+        resp.raise_for_status()
+        with open(dst, "wb") as fh:
+            for chunk in resp.iter_content(1 << 20):
+                fh.write(chunk)
+    return dst
+
+
+def safe_name(filename: str) -> str:
+    name = Path(filename or "video.mp4").name
+    name = re.sub(r"[^\w.\-]", "_", name)
+    return name if "." in name else name + ".mp4"
+
+
+def _float_or_none(v) -> Optional[float]:
+    if v in (None, ""):
+        return None
+    return float(v)
+
+
+def job_analyze(args, work: Path, out: Path) -> Dict:
+    import pipeline
+    import render
+
+    if args.video_file:
+        src = Path(args.video_file)
+    elif args.video_url:
+        src = download(args.video_url, work / safe_name(args.filename))
+    else:
+        raise ValueError("video_url / video_file がありません")
+    result = pipeline.analyze_video(
+        src, work / "pipeline",
+        None if args.drill in (None, "", "auto") else args.drill,
+        _float_or_none(args.start) or 0.0, _float_or_none(args.end),
+        args.focus or "center", safe_name(args.filename or src.name))
+    # History is best-effort: Actions cache may or may not carry the DB.
+    best = None
+    store = None
+    try:
+        from store import Store
+        data_dir = Path(os.environ.get("BOT_DATA_DIR",
+                                       Path(__file__).parent / "data"))
+        store = Store(data_dir / "history.sqlite3")
+        best = store.best(result["technique"])
+    except Exception as exc:
+        print(f"history unavailable: {exc}", file=sys.stderr)
+    overlay = render.overlay_video(result, out / "overlay.mp4")
+    compare = render.compare_video(result, out / "compare.mp4")
+    card = render.score_card(result, out / "score.png", best)
+    cues = render.coaching_cues(result, best)
+    doc_json = out / "analysis.hymotion.json"
+    doc_json.write_text(json.dumps(result["doc"], ensure_ascii=False),
+                        encoding="utf-8")
+    row_id = store.add(result["doc"]) if store else None
+    return {"text": cues, "files": [card, overlay, compare, doc_json],
+            "thread_name": f"解析 {safe_name(args.filename or src.name)}",
+            "summary": {"technique": result["technique"],
+                        "overall": result["doc"]["scores"]["overall"],
+                        "detected": result["detected"],
+                        "frames": result["frame_count"]},
+            "_store": store, "_row_id": row_id}
+
+
+def job_iq(args, work: Path, out: Path) -> Dict:
+    import gemini
+    if not args.youtube_url:
+        raise ValueError("youtube_url がありません")
+    text = gemini.iq_youtube(args.youtube_url, _float_or_none(args.start),
+                             _float_or_none(args.end))
+    if text is None:
+        text = "GEMINI_API_KEY が未設定です。GitHubのSecretsに登録してください（bot/README.md）。"
+    return {"text": text, "files": [], "thread_name": "IQ解説",
+            "summary": {"chars": len(text)}}
+
+
+def job_match(args, work: Path, out: Path) -> Dict:
+    import gemini
+    if args.video_file:
+        src = Path(args.video_file)
+    elif args.video_url:
+        src = download(args.video_url, work / safe_name(args.filename))
+    else:
+        raise ValueError("video_url / video_file がありません")
+    text = gemini.match_video(src)
+    if text is None:
+        text = "GEMINI_API_KEY が未設定です。GitHubのSecretsに登録してください（bot/README.md）。"
+    return {"text": text, "files": [],
+            "thread_name": f"試合分析 {safe_name(args.filename or src.name)}",
+            "summary": {"chars": len(text)}}
+
+
+JOBS = {"analyze": job_analyze, "iq": job_iq, "match": job_match}
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    env = os.environ.get
+    p.add_argument("--command", default=env("JOB_COMMAND", "analyze"),
+                   choices=sorted(JOBS))
+    p.add_argument("--video-url", default=env("JOB_VIDEO_URL", ""))
+    p.add_argument("--video-file", default=env("JOB_VIDEO_FILE", ""))
+    p.add_argument("--filename", default=env("JOB_FILENAME", ""))
+    p.add_argument("--youtube-url", default=env("JOB_YOUTUBE_URL", ""))
+    p.add_argument("--drill", default=env("JOB_DRILL", ""))
+    p.add_argument("--start", default=env("JOB_START", ""))
+    p.add_argument("--end", default=env("JOB_END", ""))
+    p.add_argument("--focus", default=env("JOB_FOCUS", ""))
+    p.add_argument("--channel-id", default=env("JOB_CHANNEL_ID", ""))
+    p.add_argument("--guild-id", default=env("JOB_GUILD_ID", ""))
+    p.add_argument("--application-id", default=env("JOB_APPLICATION_ID", ""))
+    p.add_argument("--interaction-token", default=env("JOB_INTERACTION_TOKEN", ""))
+    p.add_argument("--out-dir", default=env("JOB_OUT_DIR", ""))
+    p.add_argument("--dry-run", action="store_true",
+                   help="Discordへ投稿せず生成物だけ作る")
+    return p.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    out = Path(args.out_dir) if args.out_dir else Path(tempfile.mkdtemp(prefix="hm-out-"))
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="hm-job-") as td:
+            result = JOBS[args.command](args, Path(td), out)
+    except Exception as exc:
+        print(f"job failed: {exc}", file=sys.stderr)
+        if not args.dry_run and args.channel_id:
+            try:
+                post_message(args.channel_id, f"解析に失敗しました: {exc}")
+            except Exception as post_exc:
+                print(f"error post failed: {post_exc}", file=sys.stderr)
+            edit_original(args.application_id, args.interaction_token,
+                          "解析に失敗しました。詳細はスレッド/チャンネルを確認してください。")
+        return 1
+    summary = {"command": args.command, "out_dir": str(out),
+               "files": [str(f) for f in result["files"]],
+               **result["summary"]}
+    if args.dry_run:
+        print(json.dumps(summary, ensure_ascii=False))
+        print(result["text"])
+        return 0
+    if not args.channel_id:
+        print("channel_id がないため投稿できません", file=sys.stderr)
+        return 1
+    thread_id = create_thread(args.channel_id, result["thread_name"])
+    if result["files"]:
+        sent = post_message(thread_id, result["text"], result["files"])
+    else:
+        post_long(thread_id, result["text"])
+        sent = {}
+    store, row_id = result.get("_store"), result.get("_row_id")
+    if store and row_id and args.guild_id and sent.get("id"):
+        store.set_message_url(
+            row_id,
+            f"https://discord.com/channels/{args.guild_id}/{thread_id}/{sent['id']}")
+    edit_original(args.application_id, args.interaction_token,
+                  f"完了しました → <#{thread_id}>")
+    print(json.dumps(summary, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
