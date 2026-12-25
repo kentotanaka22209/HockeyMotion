@@ -124,7 +124,8 @@ function parseOptions(interaction) {
   const attachment = (id) => {
     const a = id && attachments[id];
     return a ? { url: a.url, filename: a.filename ?? "video.mp4",
-      content_type: a.content_type ?? "", size: a.size ?? 0 } : null;
+      content_type: a.content_type ?? "", size: a.size ?? 0,
+      duration_secs: a.duration_secs ?? null } : null;
   };
   return { opts, video: attachment(opts.video),
            proVideo: attachment(opts.pro_video) };
@@ -581,6 +582,17 @@ function checkAnalyzeGate(env, interaction) {
     return ephemeral("❌ YouTubeのURLを指定してください（youtube.com / youtu.be）。");
   }
   if (video) {
+    // Discord reports duration_secs for video attachments: reject
+    // too-short clips up front (pose stats need ~1s+) and long clips
+    // without a start/end window, instead of burning an Actions run.
+    const dur = Number(video.duration_secs);
+    if (Number.isFinite(dur) && dur > 0 && dur < 1)
+      return ephemeral(`❌ 動画が短すぎます（${dur.toFixed(1)}秒）。` +
+        "1秒以上、できれば3〜15秒のクリップを送ってください。");
+    if (Number.isFinite(dur) && dur > 60 &&
+        !(opts.start != null && opts.end != null))
+      return ephemeral(`❌ 動画が長すぎます（約${Math.round(dur)}秒）。` +
+        "15秒程度に切り取るか、start/endで範囲を指定してください。");
     if (video.content_type && !video.content_type.startsWith("video/")) {
       return ephemeral(`❌ 動画ファイルではありません（${video.content_type}）。` +
         "mp4/mov等の動画を添付してください。");
