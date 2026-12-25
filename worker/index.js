@@ -51,7 +51,7 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   skate_handling: ["stickhandling", "crossover", "forward_stride"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -358,6 +358,7 @@ const COMMAND_CHANNELS = {
   pb: ["growth_log", "home", "private", "thread"],
   leaderboard: ["growth_log", "home", "private", "thread"],
   mystats: ["growth_log", "home", "private", "thread"],
+  compare: ["growth_log", "home", "private", "thread"],
   admin: ["admin_panel"],
   // help / pro / quiz: ephemeral learning tools, allowed anywhere.
 };
@@ -652,6 +653,41 @@ async function handleLeaderboard(env, interaction) {
   }
   return embedReply("🏆 リーダーボード（種目別ベスト）", lines.join("\n"),
     COLOR_GREEN, true);
+}
+
+const AXIS_LABELS = { stance: "姿勢・膝", rom_power: "可動・移動",
+  vision: "視野", tempo_release: "テンポ・リリース",
+  stability: "安定・対称" };
+function compareLines(prev, cur) {
+  const d = cur.overall - prev.overall;
+  const lines = [`総合: ${prev.overall}点 → **${cur.overall}点**（${d >= 0 ? "+" : ""}${d}点）`];
+  for (const [axis, label] of Object.entries(AXIS_LABELS)) {
+    const a = prev.axes?.[axis], b = cur.axes?.[axis];
+    if (a == null || b == null) continue;
+    const dd = b - a;
+    lines.push(`- ${label}: ${a} → ${b}（${dd >= 0 ? "+" : ""}${dd}）${dd >= 5 ? " ⬆" : dd <= -5 ? " ⬇" : ""}`);
+  }
+  return lines;
+}
+async function handleCompare(env, interaction) {
+  const { opts } = parseOptions(interaction);
+  let entries = [];
+  try { entries = (await fetchHistory(env)).entries ?? []; } catch {}
+  let mine = entries.filter(e => e.user_id === userId(interaction))
+    .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  if (opts.drill) mine = mine.filter(e => e.technique === opts.drill);
+  else if (mine.length) {
+    const tech = mine[mine.length - 1].technique;
+    mine = mine.filter(e => e.technique === tech);
+  }
+  if (mine.length < 2)
+    return embedReply("🔀 比較", "同じ種目の記録が2本以上必要です。もう1本解析してみよう。", COLOR_AMBER, true);
+  const prev = mine[mine.length - 2], cur = mine[mine.length - 1];
+  const lines = [`**${TECH_LABELS[cur.technique] ?? cur.technique}** 前回 ${String(prev.ts).slice(0,10)} → 最新 ${String(cur.ts).slice(0,10)}`,
+                 ...compareLines(prev, cur)];
+  if (cur.message_url) lines.push(`[最新結果](${cur.message_url})`);
+  return embedReply("🔀 直近2本の比較", lines.join("\n"),
+    cur.overall >= prev.overall ? COLOR_GREEN : COLOR_AMBER, true);
 }
 
 async function handlePro(env, interaction, ephemeralFlag = false) {
@@ -1413,7 +1449,7 @@ function handleComponent(env, interaction, ctx) {
     const cat = interaction.data?.values?.[0] ?? "analyze";
     const texts = {
       analyze: "🎯 **動画解析**\n①🔒専用チャンネルを作る ②その中で `/analyze` に動画添付（必須は動画だけ） ③数分待つ。\nジャンル・比べる相手・利き手は任意。15秒程度・全身が大きく映る動画が精度◎。",
-      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可、📈-growth-log）。",
+      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分（📈-growth-log）。",
       iq: "🧠 **IQ・試合**\n`/quiz` 戦術4択（どこでも可）、`/iq` YouTubeプロ試合の解説、`/match` 自分の試合クリップ分析（🧠-match-iqか専用チャンネル）。",
       share: "🌐 **共有**\n解析結果は専用チャンネル内だけ。結果下のボタンでDM送信・全体共有（確認ステップあり、実体コピーなので専用チャンネルを消しても残ります）。",
     };
@@ -1609,7 +1645,7 @@ export default {
         user_id: userId(interaction) });
       const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard,
+               leaderboard: handleLeaderboard, compare: handleCompare,
              }[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
@@ -1663,7 +1699,7 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
-  handleLeaderboard, handlePro, dispatchRetry, dispatchUserData,
+  handleLeaderboard, handleCompare, compareLines, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
