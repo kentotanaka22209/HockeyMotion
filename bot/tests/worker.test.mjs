@@ -792,3 +792,20 @@ test("embedReply truncates overlong description", async () => {
   const data = await body(__test.embedReply("t", "x".repeat(5000), 0, true));
   assert.ok(data.data.embeds[0].description.length <= 4000);
 });
+
+test("analyze gate rejects too-short and too-long attachments", async () => {
+  const mk = (dur, opts=[]) => ({ type:2, application_id:"app", token:"tok",
+    channel_id:"chan1", guild_id:"guild1", member:{user:{id:"u1"}},
+    data:{ name:"analyze", options:[
+      {name:"video", type:11, value:"att1"}, ...opts],
+      resolved:{ attachments:{ att1:{ id:"att1",
+        url:"https://cdn.discordapp.com/a.mp4", content_type:"video/mp4",
+        size:1000, duration_secs:dur } } } } });
+  let r = await __test.checkAnalyzeGate(ENV, mk(0.4)).json();
+  assert.match(r.data.content, /短すぎ/);
+  r = await __test.checkAnalyzeGate(ENV, mk(120)).json();
+  assert.match(r.data.content, /長すぎ/);
+  r = __test.checkAnalyzeGate(ENV, mk(120,
+    [{name:"start",type:10,value:10},{name:"end",type:10,value:25}]));
+  assert.equal(r, null);
+});

@@ -1186,3 +1186,73 @@ class TestHistoryValidation(unittest.TestCase):
             ]}))
             rows = hist.load(p)
             self.assertEqual(len(rows), 1); self.assertEqual(rows[0]["overall"], 80)
+
+class ClassifyMarginTest(unittest.TestCase):
+    def _poses(self, hip_move=0.0, puck_move=0.0):
+        poses=[]; tracks=[]
+        for i in range(60):
+            x=320+hip_move*i; base={"nose":[x,100,0.9],"l_hip":[x-20,300,0.9],"r_hip":[x+20,300,0.9],
+              "l_ankle":[x-30,500,0.9],"r_ankle":[x+30,500,0.9],
+              "l_wrist":[x-40,350,0.9],"r_wrist":[x+40,350,0.9]}
+            poses.append(base); tracks.append({"puck":[320+puck_move*i,520,0.9]})
+        return poses,tracks
+    def test_runner_up_is_real_second(self):
+        import pipeline
+        poses,tracks=self._poses(puck_move=6)
+        tech,conf,runner=pipeline.classify_with_confidence(poses,tracks,640,720,30)
+        self.assertNotEqual(tech,runner); self.assertIsNotNone(runner)
+        self.assertGreaterEqual(conf,0.45); self.assertLessEqual(conf,0.95)
+    def test_tie_low_confidence(self):
+        import pipeline
+        poses,tracks=self._poses()
+        _,conf,_=pipeline.classify_with_confidence(poses,tracks,640,720,30,
+            candidates=["wrist_shot","sweep_pass"])
+        self.assertLess(conf,0.75)
+
+class SpikeRejectionTest(unittest.TestCase):
+    def test_single_frame_teleport_removed(self):
+        import accuracy
+        keys=["l_wrist"]
+        raw=[{"l_wrist":[100.0+i,200.0,0.95]} for i in range(30)]
+        raw[15]={"l_wrist":[500.0,200.0,0.95]}
+        out=accuracy.refine_poses(raw,keys,30)
+        self.assertLess(abs(out[15]["l_wrist"][0]-115),20)
+    def test_fast_real_motion_kept(self):
+        import accuracy
+        raw=[{"l_wrist":[100.0+8*i,200.0,0.95]} for i in range(30)]
+        out=accuracy.refine_poses(raw,["l_wrist"],30)
+        self.assertGreater(out[-1]["l_wrist"][0]-out[0]["l_wrist"][0],180)
+
+class ClassifyHintTest(unittest.TestCase):
+    def test_low_confidence_hint(self):
+        import run_job
+        h=run_job.classify_hint({"classify_confidence":0.5,"classify_runner_up":"crossover"})
+        self.assertIn("クロスオーバー",h); self.assertIn("ジャンルを指定",h)
+    def test_high_confidence_no_hint(self):
+        import run_job
+        self.assertEqual(run_job.classify_hint(
+            {"classify_confidence":0.9,"classify_runner_up":"crossover"}),"")
+        self.assertEqual(run_job.classify_hint({}),"")
+
+class SecurityAudit6Test(unittest.TestCase):
+    def test_safe_model_name(self):
+        import security
+        self.assertEqual(security.safe_model_name("gemini-2.5-flash"),"gemini-2.5-flash")
+        self.assertEqual(security.safe_model_name("../../etc"),"gemini-2.5-flash")
+        self.assertEqual(security.safe_model_name("a?key=x"),"gemini-2.5-flash")
+        self.assertEqual(security.safe_model_name(None),"gemini-2.5-flash")
+    def test_download_redirect_off_cdn_rejected(self):
+        import security, tempfile
+        from pathlib import Path
+        class Resp:
+            url="https://evil.example.com/x.mp4"; headers={}
+            def __enter__(self): return self
+            def __exit__(self,*a): pass
+            def raise_for_status(self): pass
+            def iter_content(self,n): yield b"x"
+        with mock.patch.dict("sys.modules",{"requests":mock.Mock(
+                get=lambda *a,**k: Resp())}):
+            with self.assertRaises(ValueError):
+                security.download_capped(
+                    "https://cdn.discordapp.com/a.mp4",
+                    Path(tempfile.mkdtemp())/"v.mp4")
