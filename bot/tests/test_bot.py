@@ -1256,3 +1256,26 @@ class SecurityAudit6Test(unittest.TestCase):
                 security.download_capped(
                     "https://cdn.discordapp.com/a.mp4",
                     Path(tempfile.mkdtemp())/"v.mp4")
+
+class CommandConsistencyTest(unittest.TestCase):
+    def test_registered_commands_wired_in_worker(self):
+        # Every registered command must be handled by the Worker
+        # (instant set, KNOWN_COMMANDS, or admin) so /goal-style
+        # additions cannot ship as "未対応のコマンド".
+        import register_commands, re
+        from pathlib import Path
+        worker = (Path(__file__).resolve().parents[2] /
+                  "worker" / "index.js").read_text(encoding="utf-8")
+        handled = set(re.findall(r'"([a-z]+)"', worker.split(
+            "INSTANT_COMMANDS")[1].split("]")[0]))
+        handled |= {"analyze", "iq", "match", "admin"}
+        for cmd in register_commands.COMMANDS:
+            self.assertIn(cmd["name"], handled, cmd["name"])
+            self.assertLessEqual(len(cmd["description"]), 100)
+            self.assertLessEqual(len(cmd.get("options", [])), 25)
+    def test_new_commands_registered(self):
+        import register_commands
+        names = [c["name"] for c in register_commands.COMMANDS]
+        for n in ("goal", "drill", "streak"):
+            self.assertIn(n, names)
+        self.assertEqual(len(names), len(set(names)))

@@ -809,3 +809,56 @@ test("analyze gate rejects too-short and too-long attachments", async () => {
     [{name:"start",type:10,value:10},{name:"end",type:10,value:25}]));
   assert.equal(r, null);
 });
+
+test("goal shows gap and weak axis from own history", async () => {
+  mockFetch((url) => url.includes("history.json") ? { json: { entries: [
+    { user_id: "owner1", technique: "crossover", overall: 60, ts: "2026-12-20", axes: { stance: 50, vision: 80 } },
+    { user_id: "owner1", technique: "crossover", overall: 65, ts: "2026-12-21", axes: { stance: 55, vision: 82 } },
+    { user_id: "owner1", technique: "crossover", overall: 70, ts: "2026-12-22", axes: { stance: 58, vision: 85 } },
+    { user_id: "other", technique: "crossover", overall: 99, ts: "2026-12-22", axes: {} },
+  ] } } : {});
+  const inter = { member: { user: { id: "owner1" } },
+    data: { name: "goal", options: [{ name: "target", value: 80 }] } };
+  const text = JSON.stringify(await (await __test.handleGoal(ENV, inter)).json());
+  assert.match(text, /自己ベスト \*\*70点/);
+  assert.match(text, /あと \*\*10点/);
+  assert.match(text, /姿勢・膝/);
+  assert.ok(!text.includes("99点"));
+});
+
+test("drill menu targets weakest axis", async () => {
+  mockFetch((url) => url.includes("history.json") ? { json: { entries: [
+    { user_id: "owner1", technique: "stickhandling", overall: 70, ts: "2026-12-22",
+      axes: { stance: 80, vision: 40 } },
+  ] } } : {});
+  const inter = { member: { user: { id: "owner1" } }, data: { name: "drill", options: [] } };
+  const text = JSON.stringify(await (await __test.handleDrill(ENV, inter)).json());
+  assert.match(text, /弱点軸: \*\*視野/);
+  assert.match(text, /ヘッドアップ/);
+});
+
+test("streak calendar and consecutive days", () => {
+  const today = new Date("2026-12-26T03:00:00Z"); // JST 12:00
+  const lines = __test.streakLines(
+    ["2026-12-24", "2026-12-25", "2026-12-26"], today).join("\n");
+  assert.match(lines, /連続 \*\*3日/);
+  assert.match(lines, /活動 3日/);
+  const gap = __test.streakLines(["2026-12-20"], today).join("\n");
+  assert.match(gap, /連続 \*\*0日/);
+});
+
+test("goal/drill/streak survive malformed history", async () => {
+  mockFetch((url) => url.includes("history.json") ? { json: { entries: [
+    null, { user_id: "owner1", overall: "bad", axes: null },
+    { user_id: "owner1", technique: "crossover", overall: 70,
+      ts: "not-a-date", axes: { stance: "x", vision: 50 } },
+  ] } } : { json: { entries: [] } });
+  const mk = (name) => ({ member: { user: { id: "owner1" } },
+    data: { name, options: [] } });
+  for (const [fn, name] of [[__test.handleGoal, "goal"],
+      [__test.handleDrill, "drill"], [__test.handleStreak, "streak"]]) {
+    const resp = await fn(ENV, mk(name));
+    assert.ok(resp, name);
+    JSON.stringify(await resp.json());
+  }
+});
