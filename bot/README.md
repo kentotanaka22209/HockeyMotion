@@ -11,7 +11,7 @@
 | `/iq youtube_url [start] [end]` | プロの試合動画をGeminiで戦術解説（要GEMINI_API_KEY） |
 | `/match video` | 自分の試合切り抜きをGeminiで判断分析（要GEMINI_API_KEY、60秒以内推奨） |
 | `/help` | 使い方Embed＋ボタン（プライベート作成/プロ一覧/自己ベスト/クイズ）、自分だけ表示 |
-| `/mystats` | 自分の解析数・種目別ベスト・直近推移（自分だけ表示） |
+| `/mystats` | 自分の解析数・種目別ベスト・直近推移＋ランキング掲載ON/OFF・記録全削除ボタン（自分だけ表示） |
 | `/quiz` | 戦術IQクイズ4択（`bot/quiz.json` 20問、Worker即判定＋解説） |
 | `/pb` `/pro` | 自己ベストTOP5 / プロお手本ライブラリ |
 | `/leaderboard [drill]` | 全員の種目別ベストTOP5（ユーザーごとの最高点、結果リンクは出さない、自分だけ表示） |
@@ -198,6 +198,7 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
 
 - `bot/data/history.json` — 解析履歴（Actionsがコミットバック）
 - `bot/data/failed_jobs.json` — 失敗ジョブの再試行用source記録（直近50件）
+- `bot/data/user_settings.json` — ユーザー設定（ランキング掲載ON/OFF。`/mystats` ボタン→`user-data.yml` が更新）
 - `shared/pro_library/manifest.json` — プロ動画（管理者パネル/Actionsが更新。
   Web/iOSと共有するため場所は変えない）
 - `bot/backups/` — 週次スナップショット（`weekly.yml` が history/manifest を
@@ -289,3 +290,26 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
   Workerが所有者/管理者検証＋日次クォータの上で同じ入力を再dispatchする。
   記録の反映前（ジョブ終了直後）に押すと「少し待ってから」と案内する。
   Discord CDN URL期限切れ後は再アップロードが必要。
+
+## 改善バッチ9（2026-12-25、最終）
+
+- **ランキング掲載ON/OFF＋記録全削除**: `/mystats` にボタン追加。
+  掲載OFFのユーザーは `/leaderboard` と週次サマリーの
+  リーダーボードから除外される（既定はON）。設定・削除は
+  Worker→`user-data.yml`（`bot/user_data_job.py`）経由で
+  `bot/data/user_settings.json` 等を更新してコミットバックする
+  （削除時は `HM_SKIP_MERGE=1` でunionマージによる復活を防止）。
+  全削除は確認ボタン付きで、解析・クイズ・失敗記録と設定を消す。
+  投稿済みDiscordメッセージと週次バックアップ（最大8世代）は残る。
+- **緊急メンテナンスモード**: Worker変数 `MAINTENANCE_MESSAGE` に
+  案内文を設定すると、新規解析（`/analyze`・`/iq`・`/match` と
+  L/R反転・再試行ボタン）をephemeral案内で止める。管理者は除外
+  （復旧確認用）、即答コマンド（help/mystats/quiz等）は通常通り。
+  KV不要。設定・解除は `worker/wrangler.toml` のコメント参照、
+  現在の状態は `/admin` パネルに表示される。
+- **プロ未登録ジャンルの単体解析**: プロ動画が未登録
+  （manifestから削除・実ファイル無し・外部URLのみ）の種目は、
+  プロ比較動画を省略してスコア・骨格・キーフレーム（自分のみ）・
+  改善キューだけ返すフォールバックで解析が止まらない。
+- **初回ユーザー3ステップ案内**: `/help`、プライベートチャンネル
+  作成時、記録なしの `/mystats`、初回解析結果に表示。

@@ -5,6 +5,8 @@
 # - If bot/data/history.json is among the paths, entries are first merged
 #   (union by entry id) with the latest origin/main version, so a history
 #   appended by another run is never overwritten.
+# - HM_SKIP_MERGE=1 skips the union merge (delete-my-data: merging
+#   would resurrect the entries the user just deleted).
 # - Push is retried with `pull --rebase` up to 5 times.
 # Data-writing workflows also share one concurrency group
 # (discord-data-write), so races should be rare in the first place.
@@ -15,7 +17,7 @@ git config user.name "hockeymotion-bot"
 git config user.email "bot@users.noreply.github.com"
 
 for path in "$@"; do
-  if [ "$path" = "bot/data/history.json" ] || [ "$path" = "bot/data/quiz_scores.json" ] || [ "$path" = "bot/data/failed_jobs.json" ]; then
+  if [ "${HM_SKIP_MERGE:-}" != "1" ] && { [ "$path" = "bot/data/history.json" ] || [ "$path" = "bot/data/quiz_scores.json" ] || [ "$path" = "bot/data/failed_jobs.json" ]; }; then
     git fetch origin main --quiet || true
     if git cat-file -e "origin/main:$path" 2>/dev/null; then
       git show "origin/main:$path" > /tmp/data_remote.json

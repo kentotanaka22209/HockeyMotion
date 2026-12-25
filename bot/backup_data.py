@@ -18,6 +18,7 @@ DATA_FILES = {
     "history.json": Path("bot/data/history.json"),
     "quiz_scores.json": Path("bot/data/quiz_scores.json"),
     "failed_jobs.json": Path("bot/data/failed_jobs.json"),
+    "user_settings.json": Path("bot/data/user_settings.json"),
     "manifest.json": Path("shared/pro_library/manifest.json"),
 }
 

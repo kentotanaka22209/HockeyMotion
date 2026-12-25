@@ -65,7 +65,8 @@ def chart(entries: List[Dict], dst: Path) -> Path:
 
 
 def summary_text(entries: List[Dict], now: datetime,
-                 quiz_entries: List[Dict] = None) -> str:
+                 quiz_entries: List[Dict] = None,
+                 opted_out_ids=None) -> str:
     week = [e for e in entries if _parse_ts(e["ts"]) >= now - timedelta(days=7)]
     lines = [f"今週の解析: **{len(week)}本**（全期間 {len(entries)}本）"]
     for tech in sorted({e["technique"] for e in entries}):
@@ -81,7 +82,8 @@ def summary_text(entries: List[Dict], now: datetime,
     # Leaderboard snapshot: best score per technique across all users.
     board = []
     for tech in sorted({e["technique"] for e in entries}):
-        rows = [e for e in entries if e["technique"] == tech and e.get("user_id")]
+        rows = [e for e in entries if e["technique"] == tech and e.get("user_id")
+                and e["user_id"] not in (opted_out_ids or set())]
         if rows:
             best = max(rows, key=lambda e: e["overall"])
             board.append(f"{TECH_LABELS.get(tech, tech)} <@{best['user_id']}> "
@@ -124,8 +126,12 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     png = chart(entries, out / "weekly.png")
     import quiz_scores
+    import user_settings
+    settings = user_settings.load(
+        Path(__file__).resolve().parent / "data" / "user_settings.json")
     text = summary_text(entries, datetime.now(timezone.utc),
-                        quiz_scores.load(Path(args.quiz_scores)))
+                        quiz_scores.load(Path(args.quiz_scores)),
+                        user_settings.opted_out_ids(settings))
     embed = {"title": "📈 週間サマリー", "description": text, "color": COLOR_BLUE}
     if args.dry_run:
         print(json.dumps({"png": str(png), "entries": len(entries)}, ensure_ascii=False))

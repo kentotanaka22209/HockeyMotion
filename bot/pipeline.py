@@ -329,10 +329,37 @@ def classify(poses, tracks, w, h, fps, candidates=None) -> str:
     return max(cands, key=lambda c: scores[c])
 
 
-def load_pro(technique: str) -> Tuple[Dict, Path]:
-    pro_id = RULES["techniques"][technique]["default_pro_id"]
-    doc = json.loads((PRO_DIR / f"{pro_id}.json").read_text(encoding="utf-8"))
-    return doc, PRO_DIR / f"{pro_id}.mp4"
+def load_pro(technique: str, pro_dir: Path = PRO_DIR,
+             manifest_path: Optional[Path] = None
+             ) -> Tuple[Optional[Dict], Optional[Path]]:
+    """Pro template for a technique, or (None, None) when unregistered.
+
+    Unregistered = no default_pro_id in the rules, the template was
+    removed from the manifest (admin panel delete), or its local
+    doc/video files are missing (e.g. only an external-URL custom
+    template exists). Callers then run score-only analysis instead
+    of crashing or comparing against a deleted pro.
+    """
+    pro_id = (RULES["techniques"].get(technique) or {}).get("default_pro_id")
+    if not pro_id:
+        return None, None
+    manifest_path = manifest_path or (pro_dir / "manifest.json")
+    try:
+        templates = json.loads(
+            Path(manifest_path).read_text(encoding="utf-8")).get(
+                "templates", [])
+    except Exception:
+        return None, None
+    if not any(t.get("id") == pro_id for t in templates):
+        return None, None
+    doc_path, video_path = pro_dir / f"{pro_id}.json", pro_dir / f"{pro_id}.mp4"
+    if not (doc_path.exists() and video_path.exists()):
+        return None, None
+    try:
+        doc = json.loads(doc_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None, None
+    return doc, video_path
 
 
 _FEATURE_KEYS = ["nose", "l_shoulder", "r_shoulder", "l_wrist", "r_wrist",
@@ -473,12 +500,23 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
     doc["meta"]["hand"] = handed
     doc["meta"]["detection_rate"] = round(rate, 3)
     pro_doc, pro_video = load_pro(technique)
-    amap, dist = dtw_align(doc, pro_doc)
-    diffs = comparison_diffs(doc, pro_doc)
-    doc["comparison"] = {"pro_id": pro_doc["meta"]["clip_id"],
-                         "dtw_align_map": amap, "dtw_distance": round(dist, 4),
-                         "diffs": diffs}
+    if pro_doc is not None:
+        amap, dist = dtw_align(doc, pro_doc)
+        diffs = comparison_diffs(doc, pro_doc)
+        doc["comparison"] = {"pro_id": pro_doc["meta"]["clip_id"],
+                             "pro_available": True,
+                             "dtw_align_map": amap,
+                             "dtw_distance": round(dist, 4),
+                             "diffs": diffs}
+    else:
+        # No pro registered for this technique/genre: score-only
+        # fallback (no DTW compare video, no pro diffs).
+        amap, dist, diffs = list(range(len(doc["frames"]))), None, []
+        doc["comparison"] = {"pro_id": None, "pro_available": False,
+                             "dtw_align_map": amap, "dtw_distance": None,
+                             "diffs": diffs}
     return {"doc": doc, "pro_doc": pro_doc, "pro_video": pro_video,
+            "pro_available": pro_doc is not None,
             "normalized": norm, "frames_bgr": frames_bgr,
             "dtw_map": amap, "dtw_distance": dist, "diffs": diffs,
             "detected": detected, "frame_count": len(poses),

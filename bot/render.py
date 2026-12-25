@@ -118,8 +118,11 @@ def _fit(img: np.ndarray, tw: int, th: int) -> np.ndarray:
     return canvas
 
 
-def compare_video(result: Dict, dst: Path) -> Path:
-    """Side-by-side mine (left) vs pro (right), DTW-synced, 1280x720 canvas."""
+def compare_video(result: Dict, dst: Path) -> Optional[Path]:
+    """Side-by-side mine (left) vs pro (right), DTW-synced, 1280x720 canvas.
+    Returns None when no pro is registered (score-only fallback)."""
+    if not result.get("pro_doc") or not result.get("pro_video"):
+        return None
     doc, pro = result["doc"], result["pro_doc"]
     mine_frames, pro_frames = result["frames_bgr"], _read_frames(result["pro_video"])
     amap, fps = result["dtw_map"], doc["meta"]["fps"]
@@ -215,7 +218,8 @@ def score_card(result: Dict, dst: Path, best: Optional[Dict] = None) -> Path:
              else f"HockeyMotion  {tech_label}")
     # Shrink the title instead of letting it run into the metric panel.
     d.text((48, 28), title, font=_fit_font(d, title, 760, 38), fill=white)
-    d.text((1152, 34), "自分 / プロ", font=_font(22), fill=gray, anchor="ra")
+    d.text((1152, 34), "自分 / プロ" if pro else "自分のみ（プロ未登録）",
+           font=_font(22), fill=gray, anchor="ra")
 
     # Three panels: overall gauge / radar / metric table.
     for x0, x1 in ((36, 324), (348, 828), (852, 1164)):
@@ -223,14 +227,15 @@ def score_card(result: Dict, dst: Path, best: Optional[Dict] = None) -> Path:
                             fill=panel_fill, outline=panel_edge, width=2)
 
     overall = doc["scores"]["overall"]
-    pro_overall = pro["scores"]["overall"]
+    pro_overall = pro["scores"]["overall"] if pro else None
     d.text((180, 118), "総合スコア", font=_font(24), fill=gray, anchor="ma")
     d.ellipse([75, 158, 285, 368], outline=(51, 65, 85), width=14)
     d.arc([75, 158, 285, 368], start=-90, end=-90 + 360 * overall / 100,
           fill=cyan, width=14)
     d.text((180, 248), str(overall), font=_font(80), fill=white, anchor="mm")
     d.text((180, 308), "/ 100", font=_font(26), fill=gray, anchor="mm")
-    pro_line = f"プロ {pro_overall} 点（差 {overall - pro_overall:+d}）"
+    pro_line = (f"プロ {pro_overall} 点（差 {overall - pro_overall:+d}）"
+                if pro else "プロ未登録のため単体解析")
     d.text((180, 392), pro_line, font=_fit_font(d, pro_line, 264, 26),
            fill=orange, anchor="ma")
     y = 436
@@ -240,9 +245,10 @@ def score_card(result: Dict, dst: Path, best: Optional[Dict] = None) -> Path:
         d.text((180, y), best_line, font=_fit_font(d, best_line, 264, 26),
                fill=cyan, anchor="ma")
         y += 44
-    d.text((180, y), f"ヘッドアップ率 {doc['summary']['look_up_ratio'] * 100:.0f}%"
-                     f"（プロ {pro['summary']['look_up_ratio'] * 100:.0f}%）",
-           font=_fit_font(d, "ヘッドアップ率 100%（プロ 100%）", 264, 24),
+    head_line = f"ヘッドアップ率 {doc['summary']['look_up_ratio'] * 100:.0f}%" + (
+        f"（プロ {pro['summary']['look_up_ratio'] * 100:.0f}%）" if pro else "")
+    d.text((180, y), head_line,
+           font=_fit_font(d, head_line, 264, 24),
            fill=white, anchor="ma")
     weakest = min(AXES, key=lambda a: doc["scores"]["axes"][a])
     weak_label = ["姿勢・膝", "可動・移動", "視野", "テンポ", "安定性"][AXES.index(weakest)]
@@ -262,7 +268,9 @@ def score_card(result: Dict, dst: Path, best: Optional[Dict] = None) -> Path:
                fill=(51, 65, 85), width=2)
     for i in range(5):
         d.line([pt(i, 0), pt(i, 1.0)], fill=(38, 50, 70), width=1)
-    for axes, col in ((pro["scores"]["axes"], orange), (doc["scores"]["axes"], cyan)):
+    radar_series = ([(pro["scores"]["axes"], orange)] if pro else []) + \
+        [(doc["scores"]["axes"], cyan)]
+    for axes, col in radar_series:
         pts = [pt(i, max(0.05, axes[a] / 100)) for i, a in enumerate(AXES)]
         d.polygon(pts, outline=col, width=4)
         for x, yv in pts:
@@ -276,23 +284,24 @@ def score_card(result: Dict, dst: Path, best: Optional[Dict] = None) -> Path:
         d.text((x, yv + 15), str(doc["scores"]["axes"][AXES[i]]),
                font=_font(23), fill=cyan, anchor="mm")
     # Legend under the radar.
-    for lx, col, name in ((500, cyan, "自分"), (620, orange, "プロ")):
+    legend = [(500, cyan, "自分")] + ([(620, orange, "プロ")] if pro else [])
+    for lx, col, name in legend:
         d.line([lx, 592, lx + 36, 592], fill=col, width=5)
         d.text((lx + 46, 592), name, font=_font(22), fill=white, anchor="lm")
 
     # Metric table with row dividers.
     x0 = 880
-    d.text((x0, 118), "指標（自分 / プロ）", font=_font(24), fill=white)
+    d.text((x0, 118), "指標（自分 / プロ）" if pro else "指標（自分）",
+           font=_font(24), fill=white)
     for j, key in enumerate(METRIC_ROWS):
         y = 158 + j * 59
         if j:
             d.line([x0, y - 8, 1136, y - 8], fill=(30, 41, 59), width=1)
         lab = RULES["metric_labels"].get(key, {}).get("label", key)
         d.text((x0, y), lab, font=_font(21), fill=gray)
-        d.text((x0, y + 26),
-               f"{_fmt_metric(key, doc['summary'][key])} / "
-               f"{_fmt_metric(key, pro['summary'][key])}",
-               font=_font(24), fill=white)
+        value = _fmt_metric(key, doc['summary'][key]) + (
+            f" / {_fmt_metric(key, pro['summary'][key])}" if pro else "")
+        d.text((x0, y + 26), value, font=_font(24), fill=white)
     img.save(dst)
     return dst
 
@@ -300,29 +309,45 @@ def coaching_cues(result: Dict, best: Optional[Dict] = None) -> str:
     """Number-first rule-based cues. Uses Gemini only if GEMINI_API_KEY set."""
     doc, pro = result["doc"], result["pro_doc"]
     genre_label = doc["meta"].get("genre_label", "")
-    lines = [f"**{genre_label + ' / ' if genre_label else ''}"
-             f"{RULES['techniques'][doc['meta']['technique']]['label']} "
-             f"{doc['scores']['overall']}/100**（プロ {pro['scores']['overall']}、"
-             f"差 {doc['scores']['overall'] - pro['scores']['overall']:+d}）"]
+    tech_label = RULES['techniques'][doc['meta']['technique']]['label']
+    if pro:
+        lines = [f"**{genre_label + ' / ' if genre_label else ''}"
+                 f"{tech_label} "
+                 f"{doc['scores']['overall']}/100**（プロ {pro['scores']['overall']}、"
+                 f"差 {doc['scores']['overall'] - pro['scores']['overall']:+d}）"]
+    else:
+        lines = [f"**{genre_label + ' / ' if genre_label else ''}"
+                 f"{tech_label} {doc['scores']['overall']}/100**"
+                 "（このジャンルはプロ未登録のため単体解析です。"
+                 "プロ比較動画は省略し、スコアのみ表示します）"]
     if best:
         lines.append(f"自己ベスト {best['overall']} 点との差 "
                      f"{doc['scores']['overall'] - best['overall']:+d} 点")
-    lines.append(f"ヘッドアップ率 {doc['summary']['look_up_ratio'] * 100:.0f}%"
-                 f"（プロ {pro['summary']['look_up_ratio'] * 100:.0f}%） / "
-                 f"平均膝角 {doc['summary']['avg_knee_angle']:.0f}°"
-                 f"（プロ {pro['summary']['avg_knee_angle']:.0f}°）")
-    warns = [x for x in result["diffs"] if x["severity"] in ("warn", "bad") and x["message"]]
-    goods = [x for x in result["diffs"] if x["severity"] == "good"]
+    if pro:
+        lines.append(f"ヘッドアップ率 {doc['summary']['look_up_ratio'] * 100:.0f}%"
+                     f"（プロ {pro['summary']['look_up_ratio'] * 100:.0f}%） / "
+                     f"平均膝角 {doc['summary']['avg_knee_angle']:.0f}°"
+                     f"（プロ {pro['summary']['avg_knee_angle']:.0f}°）")
+    else:
+        lines.append(f"ヘッドアップ率 {doc['summary']['look_up_ratio'] * 100:.0f}% / "
+                     f"平均膝角 {doc['summary']['avg_knee_angle']:.0f}°")
+    warns = [x for x in result.get("diffs", []) if x["severity"] in ("warn", "bad") and x["message"]]
+    goods = [x for x in result.get("diffs", []) if x["severity"] == "good"]
     if warns:
         lines.append("**次の1本で意識するキュー**")
         for x in warns[:2]:
             lines.append(f"- {x['message']}")
-    else:
+    elif pro:
         lines.append("プロ比で大きな崩れなし。この形を再現する回数を増やす段階。")
+    else:
+        lines.append("下の「今週直す1点」を意識して、同じ動きをもう1本撮ると"
+                     "自分の前回と比較できます。")
     if goods:
         lines.append("プロ水準: " + "、".join(x["label"] for x in goods[:3]))
     text = "\n".join(lines)
-    gemini = _gemini_cues(doc, pro, result["diffs"])
+    if not pro:
+        return text  # Gemini cue prompt assumes a pro template
+    gemini = _gemini_cues(doc, pro, result.get("diffs", []))
     return gemini or text
 
 
@@ -349,10 +374,11 @@ def _gemini_cues(doc: Dict, pro: Dict, diffs: List[Dict]) -> Optional[str]:
 
 
 def keyframe_sheet(result: Dict, dst: Path) -> Path:
-    """Mine (top) vs pro (bottom, DTW-matched) at up to 3 key moments."""
-    doc, pro = result["doc"], result["pro_doc"]
+    """Mine (top) vs pro (bottom, DTW-matched) at up to 3 key moments.
+    Mine-only single row when no pro is registered."""
+    doc, pro = result["doc"], result.get("pro_doc")
     mine_frames = result["frames_bgr"]
-    pro_frames = _read_frames(result["pro_video"])
+    pro_frames = _read_frames(result["pro_video"]) if pro else []
     amap = result["dtw_map"]
     events = [e for e in doc.get("events", []) if isinstance(e.get("frame"), int)]
     picks = []
@@ -372,10 +398,12 @@ def keyframe_sheet(result: Dict, dst: Path) -> Path:
     picks = sorted(picks[:3])
     # 260px rows keep 16:9 clips from drowning in letterbox bars.
     cell_w, cell_h, label_h = 420, 260, 54
-    W, H = cell_w * len(picks), label_h + cell_h * 2
+    rows = 2 if pro else 1  # pro unregistered: mine-only sheet
+    W, H = cell_w * len(picks), label_h + cell_h * rows
     canvas = np.full((H, W, 3), 16, dtype=np.uint8)
     mw, mh = doc["meta"]["video_width"], doc["meta"]["video_height"]
-    pw, ph = pro["meta"]["video_width"], pro["meta"]["video_height"]
+    pw = pro["meta"]["video_width"] if pro else mw
+    ph = pro["meta"]["video_height"] if pro else mh
     for col, (fi, _lab) in enumerate(picks):
         fi = min(fi, len(mine_frames) - 1, len(doc["frames"]) - 1)
         cell = _fit(mine_frames[fi], cell_w, cell_h)
@@ -383,6 +411,8 @@ def keyframe_sheet(result: Dict, dst: Path) -> Path:
         _draw_skeleton(cell, doc["frames"][fi], CYAN,
                        int((cell_w - mw * s) / 2), int((cell_h - mh * s) / 2), s, s)
         canvas[label_h:label_h + cell_h, col * cell_w:(col + 1) * cell_w] = cell
+        if not pro:
+            continue
         pi = amap[min(fi, len(amap) - 1)]
         pi = min(pi, len(pro["frames"]) - 1)
         pimg = pro_frames[min(pi, len(pro_frames) - 1)] if pro_frames \
@@ -402,12 +432,14 @@ def keyframe_sheet(result: Dict, dst: Path) -> Path:
                f"{col + 1}. {lab or 'キーフレーム'}  t={t:.1f}s",
                (241, 245, 249), cell_w - 20, size=25)
     _badge(d, 10, label_h + 8, "MINE 自分", (34, 211, 238), 200, size=23)
-    _badge(d, 10, label_h + cell_h + 8, "PRO お手本", (251, 146, 60),
-           220, size=23)
+    if pro:
+        _badge(d, 10, label_h + cell_h + 8, "PRO お手本", (251, 146, 60),
+               220, size=23)
     # Column / row separators.
     for col in range(1, len(picks)):
         d.line([col * cell_w, 0, col * cell_w, H], fill=(51, 65, 85), width=2)
-    d.line([0, label_h + cell_h, W, label_h + cell_h],
-           fill=(51, 65, 85), width=2)
+    if pro:
+        d.line([0, label_h + cell_h, W, label_h + cell_h],
+               fill=(51, 65, 85), width=2)
     img.save(dst)
     return dst

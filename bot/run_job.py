@@ -161,6 +161,20 @@ def result_embed(overall: int, is_pb: bool, prev_best, cues: str,
     }
 
 
+FIRST_TIME_GUIDE = (
+    "🌱 **はじめての解析ですね。3ステップで使い方**\n"
+    "1. 結果の骨格動画とスコアカードで、今のフォームを確認\n"
+    "2. 「今週直す1点」のドリルを意識して、もう1本撮って `/analyze`\n"
+    "3. `/mystats` で推移、`/pro` でお手本、`/quiz` で戦術IQを確認"
+    "（ランキング掲載のON/OFFと記録削除も `/mystats` から）")
+
+
+def is_first_user(entries, user_id: str) -> bool:
+    """True when this user has no prior analysis record."""
+    return bool(user_id) and not any(
+        e.get("user_id") == user_id for e in entries)
+
+
 def source_from_args(args) -> Dict:
     """Original clip inputs, for the 🔁 retry button (failed_jobs)."""
     return {"video_url": args.video_url or "",
@@ -282,6 +296,8 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
     card = render.score_card(result, out / "score.png", best)
     keyframes = render.keyframe_sheet(result, out / "keyframes.png")
     cues = render.coaching_cues(result, best) + "\n\n" + drills.drill_text(result["doc"])
+    if is_first_user(entries, getattr(args, "user_id", "") or ""):
+        cues += "\n\n" + FIRST_TIME_GUIDE
     doc_json = out / "analysis.hymotion.json"
     doc_json.write_text(json.dumps(result["doc"], ensure_ascii=False),
                         encoding="utf-8")
@@ -318,7 +334,8 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
          "custom_id": f"result:graph:{ref}"},
     ]}]
     return {"text": "", "embeds": [embed], "components": components,
-            "files": [keyframes, card, overlay, compare, doc_json],
+            "files": [f for f in (keyframes, card, overlay, compare, doc_json)
+                      if f is not None],
             "thread_name": f"解析 {safe_name(args.filename or src.name)}",
             "summary": {"technique": result["technique"], "overall": overall,
                         "is_pb": is_pb,
@@ -328,6 +345,7 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                         "frames": result["frame_count"],
                         "detection_rate": round(result["detection_rate"], 3),
                         "mirror": mirror, "hand": result.get("hand"),
+                        "pro_available": result.get("pro_available", True),
                         "duration_sec": result.get("duration_sec")},
             "_entry": entry, "_entries": entries,
             "_hist_path": hist_path, "_doc": result["doc"]}
