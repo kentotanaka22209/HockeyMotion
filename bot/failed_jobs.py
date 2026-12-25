@@ -6,7 +6,8 @@ run_job records the source clip here and posts an error embed with a
 analyze.yml with the same inputs, so the user does not re-upload.
 
 Entries: {id, ts, user_id, command, source:{video_url, filename,
-youtube_url, drill, start, end, focus, hand, mirror}}
+youtube_url, drill, start, end, focus, hand, mirror,
+pro_mode, pro_template, pro_video_url, pro_filename}}
 Discord CDN URLs expire; a retry after expiry fails again and the user
 re-uploads. Only the newest MAX_ENTRIES records are kept.
 """
@@ -21,7 +22,9 @@ from typing import Dict, List, Optional
 DEFAULT_PATH = Path(__file__).resolve().parent / "data" / "failed_jobs.json"
 MAX_ENTRIES = 50
 SOURCE_KEYS = ("video_url", "filename", "youtube_url", "drill",
-               "start", "end", "focus", "hand", "mirror")
+               "start", "end", "focus", "hand", "mirror",
+               "pro_mode", "pro_template", "pro_video_url",
+               "pro_filename")
 
 
 def load(path: Path = DEFAULT_PATH) -> List[Dict]:

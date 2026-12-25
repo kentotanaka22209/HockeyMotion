@@ -137,6 +137,10 @@ def capture_memo(result: Dict) -> str:
         parts.append("左利き" if result["hand"] == "left" else "右利き")
     if result.get("mirror"):
         parts.append("L/R反転")
+    if result.get("pro_label"):
+        parts.append(f"比較対象 {result['pro_label']}")
+    elif result.get("pro_available") is False:
+        parts.append("比較対象なし（単体解析）")
     return "・".join(parts)
 
 
@@ -186,6 +190,11 @@ def source_from_args(args) -> Dict:
             "drill": args.drill or "", "start": args.start or "",
             "end": args.end or "", "focus": args.focus or "",
             "hand": getattr(args, "hand", "") or "",
+            "pro_mode": getattr(args, "pro_mode", "") or "auto",
+            "pro_template": getattr(args, "pro_template", "") or "",
+            "pro_video_url": getattr(args, "pro_video_url", "") or "",
+            "pro_filename": safe_name(
+                getattr(args, "pro_filename", "") or "pro.mp4"),
             "mirror": bool(getattr(args, "mirror", False))}
 
 
@@ -260,6 +269,65 @@ def _float_or_none(v) -> Optional[float]:
     return float(v)
 
 
+TECH_LABELS = {"forward_stride": "フォワードストライド",
+               "crossover": "クロスオーバー",
+               "stickhandling": "スティックハンドリング",
+               "wrist_shot": "リストショット",
+               "slap_shot": "スラップショット",
+               "sweep_pass": "スイープパス"}
+
+
+def pro_templates_for(technique: str) -> List[Dict]:
+    """Manifest templates of the same technique (for the result
+    比較対象を変更 select). Includes admin-added custom templates;
+    external-URL-only ones fall back to auto in the pipeline."""
+    try:
+        import pipeline
+        return [t for t in pipeline.load_manifest()
+                if t.get("technique") == technique]
+    except Exception:
+        return []
+
+
+def result_components(entry_id: str, technique: str, overall: int,
+                      user_id: str = "",
+                      templates: Optional[List[Dict]] = None) -> List[Dict]:
+    ref = f"{entry_id}:{technique}:{overall}"
+    if user_id:
+        ref += f":{user_id}"  # owner check in Worker
+    rows = [{"type": 1, "components": [
+        {"type": 2, "style": 1, "label": "📩 DMに送る",
+         "custom_id": f"result:dm:{ref}"},
+        {"type": 2, "style": 2, "label": "🌐 全体に共有",
+         "custom_id": f"result:share:{ref}"},
+        {"type": 2, "style": 2, "label": "🔁 L/R反転で再解析",
+         "custom_id": f"result:mirror:{ref}"},
+        {"type": 2, "style": 2, "label": "📊 成長グラフ",
+         "custom_id": f"result:graph:{ref}"},
+    ]}]
+    # 比較対象を変更: re-analyze the same clip against another pro
+    # (auto / same-technique template / custom guidance).
+    if templates is None:
+        templates = pro_templates_for(technique)
+    options = [{"label": "🤖 自動で選ぶ（種目デフォルト）", "value": "auto"}]
+    for t in templates[:23]:
+        label = f"🎬 {t.get('title') or t['id']}"
+        if t.get("video_url"):
+            label += "（外部URL）"
+        options.append({"label": label[:100],
+                        "value": f"template:{t['id']}"[:100]})
+    options.append({"label": "📤 自前プロ動画と比較する…", "value": "custom"})
+    pro_ref = entry_id + (f":{user_id}" if user_id else "")
+    rows.append({"type": 1, "components": [{
+        "type": 3, "custom_id": f"result:pro:{pro_ref}",
+        "placeholder": "🎬 比較対象を変更（同じ動画で再比較）",
+        "options": options}]})
+    rows.append({"type": 1, "components": [
+        {"type": 2, "style": 2, "label": "📤 自前プロと比較",
+         "custom_id": f"result:pro-custom:{pro_ref}"}]})
+    return rows
+
+
 def job_analyze(args, work: Path, out: Path) -> Dict:
     import pipeline
     import render
@@ -272,6 +340,14 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
         raise ValueError("video_url / video_file がありません")
     import security
     security.check_duration(src)  # >60s rejected with guidance
+    pro_src = None
+    if getattr(args, "pro_video_file", ""):
+        pro_src = Path(args.pro_video_file)
+    elif getattr(args, "pro_video_url", ""):
+        pro_src = download(args.pro_video_url,
+                           work / safe_name(args.pro_filename or "pro.mp4"))
+    if pro_src is not None:
+        security.check_duration(pro_src)
     mirror = bool(getattr(args, "mirror", False))
     try:
         result = pipeline.analyze_video(
@@ -279,7 +355,10 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
             args.drill or None,
             _float_or_none(args.start) or 0.0, _float_or_none(args.end),
             args.focus or "center", safe_name(args.filename or src.name),
-            mirror=mirror, hand=getattr(args, "hand", "") or None)
+            mirror=mirror, hand=getattr(args, "hand", "") or None,
+            pro_mode=getattr(args, "pro_mode", "") or "auto",
+            pro_template=getattr(args, "pro_template", "") or None,
+            pro_video_path=pro_src)
     except pipeline.LowDetectionError as exc:
         return low_detection_result(
             exc, safe_name(args.filename or src.name),
@@ -299,6 +378,10 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
     card = render.score_card(result, out / "score.png", best)
     keyframes = render.keyframe_sheet(result, out / "keyframes.png")
     cues = render.coaching_cues(result, best) + "\n\n" + drills.drill_text(result["doc"])
+    if result.get("pro_fallback"):
+        cues += f"\n\n⚠️ {result['pro_fallback']}。"
+    elif result.get("pro_label"):
+        cues += f"\n\n🎬 比較対象: {result['pro_label']}"
     if is_first_user(entries, getattr(args, "user_id", "") or ""):
         cues += "\n\n" + FIRST_TIME_GUIDE
     doc_json = out / "analysis.hymotion.json"
@@ -323,23 +406,21 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                   "drill": args.drill or result.get("genre") or "",
                   "focus": args.focus or "center",
                   "start": args.start or "", "end": args.end or "",
-                  "mirror": mirror, "hand": getattr(args, "hand", "") or ""}
+                  "mirror": mirror, "hand": getattr(args, "hand", "") or "",
+                  "pro_mode": result.get("pro_mode") or "auto",
+                  "pro_template": result.get("pro_template") or "",
+                  "pro_video_url": getattr(args, "pro_video_url", "") or "",
+                  "pro_filename": safe_name(
+                      getattr(args, "pro_filename", "") or "pro.mp4")}
     entry = hist.make_entry(result["doc"],
                             user_id=getattr(args, "user_id", "") or None,
                             source=source)
     ref = f"{entry['id']}:{result['technique']}:{overall}"
     if getattr(args, "user_id", ""):
         ref += f":{args.user_id}"  # owner check in Worker
-    components = [{"type": 1, "components": [
-        {"type": 2, "style": 1, "label": "📩 DMに送る",
-         "custom_id": f"result:dm:{ref}"},
-        {"type": 2, "style": 2, "label": "🌐 全体に共有",
-         "custom_id": f"result:share:{ref}"},
-        {"type": 2, "style": 2, "label": "🔁 L/R反転で再解析",
-         "custom_id": f"result:mirror:{ref}"},
-        {"type": 2, "style": 2, "label": "📊 成長グラフ",
-         "custom_id": f"result:graph:{ref}"},
-    ]}]
+    components = result_components(
+        entry["id"], result["technique"], overall,
+        getattr(args, "user_id", "") or "")
     return {"text": "", "embeds": [embed], "components": components,
             "files": [f for f in (keyframes, card, overlay, compare, doc_json)
                       if f is not None],
@@ -353,6 +434,10 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                         "detection_rate": round(result["detection_rate"], 3),
                         "mirror": mirror, "hand": result.get("hand"),
                         "pro_available": result.get("pro_available", True),
+                        "pro_mode": result.get("pro_mode"),
+                        "pro_template": result.get("pro_template"),
+                        "pro_label": result.get("pro_label"),
+                        "pro_fallback": result.get("pro_fallback"),
                         "shooting": result.get("shooting"),
                         "puck_detection_rate": (
                             result["puck_track"]["rate"]
@@ -413,6 +498,14 @@ def parse_args(argv=None):
     p.add_argument("--hand", default=env("JOB_HAND", ""),
                    choices=["", "left", "right"],
                    help="利き手 left/right（省略で右利き）")
+    p.add_argument("--pro-mode", default=env("JOB_PRO_MODE", ""),
+                   choices=["", "auto", "template", "custom"],
+                   help="比較対象 auto/template/custom")
+    p.add_argument("--pro-template", default=env("JOB_PRO_TEMPLATE", ""),
+                   help="pro_mode=template のテンプレートid")
+    p.add_argument("--pro-video-url", default=env("JOB_PRO_VIDEO_URL", ""))
+    p.add_argument("--pro-video-file", default=env("JOB_PRO_VIDEO_FILE", ""))
+    p.add_argument("--pro-filename", default=env("JOB_PRO_FILENAME", ""))
     p.add_argument("--mirror", action="store_true",
                    default=env("JOB_MIRROR", "").lower() in ("1", "true", "yes"),
                    help="左右反転して再解析（利き手入替）")

@@ -38,6 +38,21 @@ HAND_CHOICES = [
     {"name": "右利き", "value": "right"},
     {"name": "左利き", "value": "left"},
 ]
+PRO_MODE_CHOICES = [
+    {"name": "自動で選ぶ", "value": "auto"},
+    {"name": "テンプレートから選ぶ", "value": "template"},
+    {"name": "自前プロ動画", "value": "custom"},
+]
+# Built-in pro templates (shared/pro_library/manifest.json). Admin-added
+# custom templates are selectable from the result 比較対象を変更 select.
+PRO_TEMPLATE_CHOICES = [
+    {"name": "フォワードストライド", "value": "pro_stride_side"},
+    {"name": "クロスオーバー", "value": "pro_crossover_front"},
+    {"name": "スティックハンドリング", "value": "pro_handling_front"},
+    {"name": "リストショット", "value": "pro_wrist_shot_side"},
+    {"name": "スラップショット", "value": "pro_slap_shot_front"},
+    {"name": "スイープパス", "value": "pro_sweep_pass_front"},
+]
 FOCUS_CHOICES = [
     {"name": "左", "value": "left"},
     {"name": "中央", "value": "center"},
@@ -52,8 +67,14 @@ COMMANDS = [
         "options": [
             {"name": "video", "description": "解析する動画",
              "type": 11, "required": True},
-            {"name": "drill", "description": "ジャンル（指定で解析精度UP、省略で自動）",
+            {"name": "drill", "description": "ジャンル（パネル選択・省略時は自動適用）",
              "type": 3, "required": False, "choices": GENRE_CHOICES},
+            {"name": "pro_mode", "description": "比較対象の選び方（省略で自動）",
+             "type": 3, "required": False, "choices": PRO_MODE_CHOICES},
+            {"name": "pro_template", "description": "比較テンプレート（pro_mode=テンプレート時）",
+             "type": 3, "required": False, "choices": PRO_TEMPLATE_CHOICES},
+            {"name": "pro_video", "description": "自前プロのお手本動画（pro_mode=自前プロ時）",
+             "type": 11, "required": False},
             {"name": "start", "description": "開始秒",
              "type": 10, "required": False, "min_value": 0},
             {"name": "end", "description": "終了秒",

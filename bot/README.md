@@ -7,7 +7,7 @@
 
 | コマンド | 内容 |
 |---|---|
-| `/analyze video [drill] [start] [end] [focus]` | フォーム解析。drill省略で自動分類、focusは自分が映る位置（左/中央/右） |
+| `/analyze video [drill] [pro_mode] [pro_template] [pro_video] [start] [end] [focus] [hand]` | フォーム解析。drill省略時はパネル選択→チャンネル既定→自動分類。比較対象は pro_mode で自動/テンプレート/自前プロ動画 |
 | `/iq youtube_url [start] [end]` | プロの試合動画をGeminiで戦術解説（要GEMINI_API_KEY） |
 | `/match video` | 自分の試合切り抜きをGeminiで判断分析（要GEMINI_API_KEY、60秒以内推奨） |
 | `/help` | 使い方Embed＋ボタン（プライベート作成/プロ一覧/自己ベスト/クイズ）、自分だけ表示 |
@@ -19,6 +19,8 @@
 
 解析結果のボタン: 📩DMに送る / 🌐全体に共有 / 🔁L/R反転で再解析 / 📊成長グラフ
 （グラフは `graph.yml` + `bot/graph_job.py` が本人の推移PNGをスレッドへ投稿）。
+「🎬 比較対象を変更」セレクト（自動/同種目テンプレート/自前プロ案内）と
+「📤 自前プロと比較」ボタンで、同じ動画を別の比較対象で再解析できる。
 
 解析は最大15秒・720p・30fpsに正規化してMediaPipe Poseで骨格抽出、
 `shared/rules/biomechanics_rules.json` と `shared/pro_library/` のプロテンプレートで
@@ -236,7 +238,9 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
 - **token失効フォールバック**: 完了編集が401/404ならBot tokenでチャンネルへ
   直接投稿（`bot/interaction_notify.py`、run_job/share/admin共通）。
 - **ジャンル選択セレクト**: パネルとプライベートチャンネル案内にString Select。
-  選ぶと `/analyze` のdrill指定を案内する（選択自体は保持しない）。
+  選択はWorkerメモリに15分保持され、次の `/analyze` で drill 省略時に
+  自動適用される（1回で消費、drill明示が優先、次にチャンネル既定
+  `CHANNEL_GENRE_MAP`、最後に自動分類）。選んだら動画添付だけ。
 - **CIスモークテスト**: `.github/workflows/test.yml`（push/PR時）。
   `node --test bot/tests/worker.test.mjs`（署名・ボタン・所有者検証のモック）と
   `python -m unittest discover -s bot/tests`（ゲート・Embed・フォールバック等、
@@ -324,3 +328,23 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
   改善キューだけ返すフォールバックで解析が止まらない。
 - **初回ユーザー3ステップ案内**: `/help`、プライベートチャンネル
   作成時、記録なしの `/mystats`、初回解析結果に表示。
+
+## UX改善（2026-12-25深夜）
+
+- **チャンネルの意味づけ**: コマンドごとに使えるチャンネルを固定し、
+  対象外ではephemeralで正しいチャンネルへリンク付き誘導する。
+  `/analyze`=🎯-form-inbox/📌-はじめに/🔒プライベート、
+  `/iq`・`/match`=🧠-match-iq/🔒プライベート、
+  `/pb`・`/leaderboard`・`/mystats`=📈-growth-log/📌-はじめに/🔒プライベート、
+  `/admin`=🛠️-admin-panel（管理者はロックアウト防止のため誘導対象外）。
+  `/help`・`/pro`・`/quiz` はどこでも可。プライベートチャンネルは
+  カテゴリID/`private-`名で判定し、スレッドは親チャンネルの役割を継ぐ
+  （判定失敗時は通す）。チャンネルIDは `worker/wrangler.toml` の
+  `*_CHANNEL_ID` 変数で上書き可（既定値はWorker内蔵）。
+- **比較対象（プロ動画）の選択**: `/analyze` の `pro_mode` で
+  自動（種目デフォルト）/テンプレート（`pro_template` でmanifestから選択）/
+  自前プロ（`pro_video` 添付を同じパイプラインで解析して比較）を選べる。
+  テンプレート不明・外部URLのみ・自前プロ検出不良時は自動選択へ
+  フォールバックし、結果に注記する。結果画面のセレクト/ボタンからも
+  同じ動画で比較対象だけ変えて再解析できる（自前プロは添付が要るため
+  `/analyze` への案内）。**コマンド再登録とパネル再投稿が必要**。

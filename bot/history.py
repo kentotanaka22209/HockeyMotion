@@ -52,6 +52,10 @@ def make_entry(doc: Dict, message_url: Optional[str] = None,
                      "weight_transfer_vel", "quick_release_ms")},
         # Shooting-mode metrics (None for non-shooting analyses).
         "shooting": doc.get("shooting"),
+        # Comparison target actually used (auto/template/custom).
+        "pro_mode": (doc.get("comparison") or {}).get("pro_mode"),
+        "pro_id": (doc.get("comparison") or {}).get("pro_id"),
+        "pro_label": (doc.get("comparison") or {}).get("pro_label"),
         "message_url": message_url,
         "user_id": user_id or None,
         # Source clip info so the 🔁 L/R mirror button can re-analyze.

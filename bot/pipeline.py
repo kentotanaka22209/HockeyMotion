@@ -373,6 +373,29 @@ def classify(poses, tracks, w, h, fps, candidates=None) -> str:
     return max(cands, key=lambda c: scores[c])
 
 
+def _load_template_doc(template_id: str, pro_dir: Path = PRO_DIR
+                       ) -> Tuple[Optional[Dict], Optional[Path]]:
+    doc_path, video_path = (pro_dir / f"{template_id}.json",
+                            pro_dir / f"{template_id}.mp4")
+    if not (doc_path.exists() and video_path.exists()):
+        return None, None
+    try:
+        return json.loads(doc_path.read_text(encoding="utf-8")), video_path
+    except Exception:
+        return None, None
+
+
+def load_manifest(pro_dir: Path = PRO_DIR,
+                  manifest_path: Optional[Path] = None) -> List[Dict]:
+    manifest_path = manifest_path or (pro_dir / "manifest.json")
+    try:
+        return json.loads(
+            Path(manifest_path).read_text(encoding="utf-8")).get(
+                "templates", [])
+    except Exception:
+        return []
+
+
 def load_pro(technique: str, pro_dir: Path = PRO_DIR,
              manifest_path: Optional[Path] = None
              ) -> Tuple[Optional[Dict], Optional[Path]]:
@@ -387,23 +410,55 @@ def load_pro(technique: str, pro_dir: Path = PRO_DIR,
     pro_id = (RULES["techniques"].get(technique) or {}).get("default_pro_id")
     if not pro_id:
         return None, None
-    manifest_path = manifest_path or (pro_dir / "manifest.json")
-    try:
-        templates = json.loads(
-            Path(manifest_path).read_text(encoding="utf-8")).get(
-                "templates", [])
-    except Exception:
-        return None, None
+    templates = load_manifest(pro_dir, manifest_path)
     if not any(t.get("id") == pro_id for t in templates):
         return None, None
-    doc_path, video_path = pro_dir / f"{pro_id}.json", pro_dir / f"{pro_id}.mp4"
-    if not (doc_path.exists() and video_path.exists()):
-        return None, None
+    return _load_template_doc(pro_id, pro_dir)
+
+
+def load_pro_template(template_id: str, pro_dir: Path = PRO_DIR,
+                      manifest_path: Optional[Path] = None
+                      ) -> Tuple[Optional[Dict], Optional[Path], Optional[Dict]]:
+    """Manifest template chosen explicitly by the user (pro_mode=template).
+
+    Returns (doc, video, template_meta); doc/video are None when the
+    template is unknown or has no local doc/video (external-URL-only
+    custom templates added via /admin cannot be compared frame-wise).
+    """
+    template = next((t for t in load_manifest(pro_dir, manifest_path)
+                     if t.get("id") == template_id), None)
+    if template is None:
+        return None, None, None
+    doc, video = _load_template_doc(template_id, pro_dir)
+    return doc, video, template
+
+
+def analyze_custom_pro(pro_src: Path, workdir: Path, technique: str,
+                       handed: str) -> Tuple[Dict, Path]:
+    """Analyze a user-uploaded pro clip with the same pipeline and
+    build its hymotion doc, so DTW/diffs compare like with like.
+    Raises LowDetectionError when the pro clip has no usable skeleton
+    (caller falls back to the auto template)."""
+    norm = normalize_video(pro_src, workdir / "pro_normalized.mp4")
+    poses, knees, frames_bgr, w, h, fps, detected = extract_poses_focus(norm)
+    check_detection_rate(detected, len(poses))
+    tracks = B.estimate_stick_and_puck(poses, frames_bgr, "ice_black",
+                                       handed, w, h)
     try:
-        doc = json.loads(doc_path.read_text(encoding="utf-8"))
+        puck_track = accuracy.detect_puck_track(frames_bgr, poses, tracks)
     except Exception:
-        return None, None
-    return doc, video_path
+        puck_track = None
+    if puck_track:
+        for tr, pt in zip(tracks, puck_track["points"]):
+            tr["puck"] = [pt["x"], pt["y"], pt["conf"]]
+    spec = {"id": "custom_pro", "title": "自前プロ", "surface": "ice",
+            "surface_preset": "ice_black", "technique": technique,
+            "camera_angle": RULES["techniques"][technique].get(
+                "required_angle", "front"),
+            "handedness": handed,
+            "attribution": "ユーザーアップロード（自前プロ）"}
+    doc = B.build_hymotion_json(spec, poses, knees, tracks, w, h, fps, RULES)
+    return doc, norm
 
 
 _FEATURE_KEYS = ["nose", "l_shoulder", "r_shoulder", "l_wrist", "r_wrist",
@@ -507,10 +562,19 @@ def comparison_diffs(mine: Dict, pro: Dict) -> List[Dict]:
 def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
                   start: float = 0.0, end: Optional[float] = None,
                   focus: str = "center", title: str = "解析",
-                  mirror: bool = False, hand: Optional[str] = None) -> Dict:
+                  mirror: bool = False, hand: Optional[str] = None,
+                  pro_mode: str = "auto",
+                  pro_template: Optional[str] = None,
+                  pro_video_path: Optional[Path] = None) -> Dict:
     """Full pipeline. Returns dict with doc (hymotion-v2), pro_doc,
     pro_video path, normalized video path, dtw map/distance, diffs,
-    detection rate."""
+    detection rate.
+
+    Comparison target (pro_mode): "auto" = technique default template,
+    "template" = manifest template pro_template, "custom" = analyze
+    the uploaded pro_video_path as the pro. Template/custom failures
+    fall back to auto (then to score-only) with pro_fallback set,
+    never failing the whole analysis."""
     workdir.mkdir(parents=True, exist_ok=True)
     norm = normalize_video(src, workdir / "normalized.mp4", start, end,
                            mirror=mirror)
@@ -568,12 +632,44 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
         doc["shooting"] = shooting
         for k, v in shooting.items():
             doc["summary"][f"shoot_{k}"] = v
-    pro_doc, pro_video = load_pro(technique)
+    pro_mode = pro_mode if pro_mode in ("auto", "template", "custom") else "auto"
+    pro_doc = pro_video = None
+    pro_label = None
+    pro_fallback = None
+    if pro_mode == "template" and pro_template:
+        pro_doc, pro_video, template = load_pro_template(pro_template)
+        if pro_doc is not None:
+            pro_label = template.get("title") or pro_template
+        else:
+            pro_fallback = (f"テンプレート「{pro_template}」は比較に使えない"
+                            "ため、自動選択のお手本で比較しました")
+    elif pro_mode == "custom" and pro_video_path:
+        try:
+            pro_doc, pro_video = analyze_custom_pro(
+                Path(pro_video_path), workdir, technique, handed)
+            pro_label = "自前プロ"
+        except Exception:
+            pro_doc = pro_video = None
+            pro_fallback = ("自前プロ動画から骨格を十分に検出できなかった"
+                            "ため、自動選択のお手本で比較しました")
+    elif pro_mode != "auto":
+        pro_fallback = ("比較対象の指定が不足していたため、"
+                        "自動選択のお手本で比較しました")
+    if pro_doc is None:
+        pro_doc, pro_video = load_pro(technique)
+        if pro_doc is not None and pro_label is None:
+            pro_label = "自動選択プロ"
+            if pro_mode == "auto":
+                pro_fallback = None
     if pro_doc is not None:
         amap, dist = dtw_align(doc, pro_doc)
         diffs = comparison_diffs(doc, pro_doc)
         doc["comparison"] = {"pro_id": pro_doc["meta"]["clip_id"],
                              "pro_available": True,
+                             "pro_mode": pro_mode,
+                             "pro_template": pro_template,
+                             "pro_label": pro_label,
+                             "pro_fallback": pro_fallback,
                              "dtw_align_map": amap,
                              "dtw_distance": round(dist, 4),
                              "diffs": diffs}
@@ -582,6 +678,10 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
         # fallback (no DTW compare video, no pro diffs).
         amap, dist, diffs = list(range(len(doc["frames"]))), None, []
         doc["comparison"] = {"pro_id": None, "pro_available": False,
+                             "pro_mode": pro_mode,
+                             "pro_template": pro_template,
+                             "pro_label": None,
+                             "pro_fallback": pro_fallback,
                              "dtw_align_map": amap, "dtw_distance": None,
                              "diffs": diffs}
     return {"doc": doc, "pro_doc": pro_doc, "pro_video": pro_video,
@@ -592,4 +692,6 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             "detection_rate": rate, "mirror": bool(mirror),
             "technique": technique, "genre": genre, "hand": handed,
             "shooting": shooting, "puck_track": puck_track,
+            "pro_mode": pro_mode, "pro_template": pro_template,
+            "pro_label": pro_label, "pro_fallback": pro_fallback,
             "fps": fps, "duration_sec": round(len(poses) / fps, 1) if fps else None}
