@@ -216,6 +216,16 @@ COMMANDS = [
         ],
     },
     {
+        "name": "badge",
+        "description": "実績バッジの獲得状況を見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "today",
+        "description": "今日やること（解析・クイズ・重点軸）を見る",
+        "type": 1,
+    },
+    {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
         "type": 1,

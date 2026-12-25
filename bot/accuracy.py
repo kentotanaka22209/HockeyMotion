@@ -76,6 +76,31 @@ def zero_phase_filter(values: np.ndarray, fps: float,
         return ema(ema(x)[::-1])[::-1]
 
 
+def _interp_extrap(n: int, anchors, values) -> np.ndarray:
+    """np.interp plus capped linear extrapolation at the edges.
+
+    Flat edge-hold (np.interp default) makes a landmark missing at
+    clip start/end look perfectly still, biasing velocity/tempo
+    metrics toward zero. Extrapolate with the slope of the first /
+    last two anchors, capped at 2x the anchor span so a noisy pair
+    cannot fling the trajectory off-screen."""
+    xs = np.interp(np.arange(n), anchors, values)
+    if len(anchors) >= 2:
+        a0, a1 = anchors[0], anchors[1]
+        if a0 > 0 and a1 > a0:
+            slope = (values[1] - values[0]) / (a1 - a0)
+            cap = 2.0 * abs(values[1] - values[0]) + 1e-9
+            for i in range(a0):
+                xs[i] = values[0] + max(-cap, min(cap, slope * (i - a0)))
+        b0, b1 = anchors[-2], anchors[-1]
+        if b1 < n - 1 and b1 > b0:
+            slope = (values[-1] - values[-2]) / (b1 - b0)
+            cap = 2.0 * abs(values[-1] - values[-2]) + 1e-9
+            for i in range(b1 + 1, n):
+                xs[i] = values[-1] + max(-cap, min(cap, slope * (i - b1)))
+    return xs
+
+
 def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                  fps: float) -> List[Dict]:
     """Fill missing / low-confidence landmarks, then zero-phase smooth.
@@ -91,22 +116,28 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
     n = len(raw)
     filled: List[Dict] = [dict() for _ in range(n)]
     for key in pose_keys:
+        def _finite(p):
+            return p is not None and all(
+                math.isfinite(float(v)) for v in p[key][:3])
         anchors = [i for i, p in enumerate(raw)
-                   if p is not None and p[key][2] >= CONF_GOOD]
+                   if _finite(p) and p[key][2] >= CONF_GOOD]
         if not anchors:
-            anchors = [i for i, p in enumerate(raw) if p is not None]
+            anchors = [i for i, p in enumerate(raw) if _finite(p)]
         if not anchors:
             for i in range(n):
                 filled[i][key] = [0.0, 0.0, 0.0]
             continue
         ax = np.array([raw[i][key][0] for i in anchors], dtype=np.float64)
         ay = np.array([raw[i][key][1] for i in anchors], dtype=np.float64)
-        xs = np.interp(np.arange(n), anchors, ax)
-        ys = np.interp(np.arange(n), anchors, ay)
+        xs = _interp_extrap(n, anchors, ax)
+        ys = _interp_extrap(n, anchors, ay)
         for i in range(n):
             p = raw[i]
             if p is None:
                 filled[i][key] = [float(xs[i]), float(ys[i]), 0.25]
+                continue
+            if not _finite(p):
+                filled[i][key] = [float(xs[i]), float(ys[i]), 0.0]
                 continue
             vis = float(p[key][2])
             if vis >= CONF_BLEND:

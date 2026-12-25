@@ -29,7 +29,12 @@ def _host(url: str) -> str:
         p = urlparse(url or "")
     except ValueError:
         return ""
-    if p.scheme != "https":
+    if p.scheme != "https" or p.username or p.password:
+        return ""
+    try:
+        if p.port not in (None, 443):
+            return ""
+    except ValueError:
         return ""
     return (p.hostname or "").lower()
 
