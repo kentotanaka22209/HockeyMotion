@@ -1074,3 +1074,16 @@ test("distribution histogram and median", () => {
   assert.match(text,/90点台 █ 1本/);
   assert.match(__test.distributionLines([]).join("\n"),/まだありません/);
 });
+
+test("weekday groups by JST weekday", () => {
+  const rows=[{ts:"2026-12-26T01:00:00Z",overall:80,technique:"crossover"},{ts:"2026-12-26T02:00:00Z",overall:90,technique:"crossover"}];
+  const text=__test.weekdayLines(rows).join("\n");
+  assert.match(text,/土曜/); assert.match(text,/平均85\.0点/);
+  assert.match(__test.weekdayLines([]).join("\n"),/まだありません/);
+});
+
+test("balance shows technique mix and least", () => {
+  const rows=[{overall:80,technique:"crossover"},{overall:90,technique:"crossover"}];
+  const text=__test.balanceLines(rows).join("\n");
+  assert.match(text,/クロスオーバー.*2本 \(100%\)/); assert.match(text,/一番少ない/);
+});

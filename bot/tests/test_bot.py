@@ -1415,3 +1415,27 @@ class DtwBandTest(unittest.TestCase):
         amap, dist = pipeline.dtw_align(mine, pro)
         self.assertLessEqual(amap[0], 6)  # within 25% band + slack
         self.assertTrue(all(b >= a for a, b in zip(amap, amap[1:])))
+
+class RedactMoreTest(unittest.TestCase):
+    def test_redact_aws_slack_pem_cookie(self):
+        import security
+        out = security.redact(
+            "AKIA" + "A"*16 + " xoxb-" + "1"*12 +
+            " -----BEGIN PRIVATE KEY-----abc-----END PRIVATE KEY-----"
+            " Cookie: session=secretvalue")
+        self.assertNotIn("AKIA", out)
+        self.assertNotIn("xoxb-", out)
+        self.assertNotIn("PRIVATE KEY", out)
+        self.assertNotIn("secretvalue", out)
+
+class JerkSpikeTest(unittest.TestCase):
+    def test_isolated_acceleration_spike_removed(self):
+        import accuracy
+        keys=["l_wrist"]
+        raw=[]
+        for i in range(15):
+            x=100.0+i*2
+            if i==7: x+=80  # isolated snap
+            raw.append({"l_wrist":[x,100.0,0.99]})
+        out=accuracy.refine_poses(raw,keys,30.0)
+        self.assertLess(abs(out[7]["l_wrist"][0]-(100+14)),20)
