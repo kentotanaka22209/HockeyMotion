@@ -11,11 +11,27 @@
 //   GH_REPO             (var)    "owner/repo"
 //   GH_WORKFLOW         (var)    workflow file name, default "analyze.yml"
 //   GH_REF              (var)    branch to dispatch on, default "main"
+//   DISCORD_TOKEN       (secret) Bot token for REST calls (buttons/admin)
+//   PRIVATE_CATEGORY_ID (var)    category for private analysis channels
+//   SHARE_CHANNEL_ID    (var)    channel for "share to everyone" posts
+//   ADMIN_USER_ID       (var)    admin Discord user id (default below)
 
 const INTERACTION_PING = 1;
 const INTERACTION_COMMAND = 2;
+const INTERACTION_COMPONENT = 3;
+const INTERACTION_MODAL = 5;
 const RESPONSE_PONG = 1;
+const RESPONSE_MESSAGE = 4;
 const RESPONSE_DEFERRED = 5;
+const RESPONSE_DEFERRED_UPDATE = 6;
+const RESPONSE_MODAL = 9;
+const EPHEMERAL = 64;
+const DEFAULT_ADMIN_ID = "963912153482543164";
+const GENRE_LABELS = { skate: "スケート", handling: "ハンドリング",
+  skate_handling: "スケート+ハンドリング", shooting: "シュート",
+  passing: "パス", auto: "自動" };
+const GENRE_TECHNIQUE = { skate: "forward_stride", handling: "stickhandling",
+  skate_handling: "stickhandling", shooting: "wrist_shot", passing: "sweep_pass" };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
 const INSTANT_COMMANDS = new Set(["pb", "pro"]);
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
@@ -141,6 +157,56 @@ function embedReply(title, description, color = COLOR_BLUE) {
   return jsonResponse({ type: 4, data: { embeds: [{ title, description, color }] } });
 }
 
+function ephemeral(content, extra = {}) {
+  return jsonResponse({ type: RESPONSE_MESSAGE,
+    data: { content, flags: EPHEMERAL, ...extra } });
+}
+function deferredEphemeral() {
+  return jsonResponse({ type: RESPONSE_DEFERRED, data: { flags: EPHEMERAL } });
+}
+function button(customId, label, style = 1) {
+  return { type: 2, style, label, custom_id: customId };
+}
+function actionRow(...buttons) { return { type: 1, components: buttons }; }
+function userId(interaction) {
+  return interaction.member?.user?.id ?? interaction.user?.id ?? "";
+}
+function isAdmin(env, interaction) {
+  return userId(interaction) === String(env.ADMIN_USER_ID || DEFAULT_ADMIN_ID);
+}
+async function editOriginal(interaction, data) {
+  await fetch(`https://discord.com/api/v10/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`,
+    { method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify(data) }).catch(() => {});
+}
+async function discordApi(env, method, path, body) {
+  const token = String(env.DISCORD_TOKEN || "").replace(/^Bot\s+/i, "");
+  const resp = await fetch(`https://discord.com/api/v10${path}`, {
+    method,
+    headers: { authorization: `Bot ${token}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await resp.text();
+  let data = null; try { data = JSON.parse(text); } catch {}
+  if (!resp.ok) throw new Error(`Discord API ${resp.status}: ${text.slice(0, 200)}`);
+  return data;
+}
+function needToken(env) {
+  return env.DISCORD_TOKEN ? null : ephemeral(
+    "⚙️ このボタンにはWorker Secret `DISCORD_TOKEN` の設定が必要です。" +
+    "Cloudflareダッシュボード > Worker > Settings > Variables and secrets で" +
+    "BotトークンをSecretとして追加してください。");
+}
+// Run async work after a deferred ephemeral ack, then edit the ack.
+function deferredWork(ctx, interaction, work) {
+  ctx.waitUntil((async () => {
+    try { await editOriginal(interaction, await work()); }
+    catch (e) { await editOriginal(interaction,
+      { content: `❌ 失敗しました: ${String(e.message || e).slice(0, 300)}` }); }
+  })());
+  return deferredEphemeral();
+}
+
 async function handlePb(env, interaction) {
   const { opts } = parseOptions(interaction);
   let entries = [];
@@ -175,11 +241,228 @@ async function handlePro(env, interaction) {
   }
   const rows = opts.drill ? templates.filter(t => t.technique === opts.drill) : templates;
   const lines = rows.map(t => {
-    const url = `https://raw.githubusercontent.com/${repo}/${ref}/shared/pro_library/${t.video_file}`;
-    return `**${t.title}** ${t.overall_score}点 — ${t.subtitle}\n[お手本動画](${url}) / ${t.attribution}`;
+    const url = t.video_url ||
+      `https://raw.githubusercontent.com/${repo}/${ref}/shared/pro_library/${t.video_file}`;
+    const score = t.overall_score != null ? ` ${t.overall_score}点` : "";
+    const genre = t.genre ? ` [${GENRE_LABELS[t.genre] ?? t.genre}]` : "";
+    return `**${t.title}**${score}${genre} — ${t.subtitle ?? ""}\n[お手本動画](${url}) / ${t.attribution ?? ""} (id: ${t.id})`;
   });
   return embedReply("🎬 プロお手本ライブラリ", lines.join("\n\n") || "該当なし");
 }
+
+// ---- Button UI: private channels, DM/share, admin panel ----
+
+async function createPrivateChannel(env, interaction) {
+  const uid = userId(interaction);
+  const username = (interaction.member?.user?.username ?? "user")
+    .toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").slice(0, 20) || "user";
+  const allow = String(1024 | 2048 | 32768 | 65536); // view/send/attach/history
+  const channel = await discordApi(env, "POST",
+    `/guilds/${interaction.guild_id}/channels`, {
+      name: `private-${username}-${uid.slice(-4)}`,
+      type: 0,
+      parent_id: env.PRIVATE_CATEGORY_ID || undefined,
+      topic: `owner:${uid} プライベート解析チャンネル`,
+      permission_overwrites: [
+        { id: interaction.guild_id, type: 0, deny: "1024" }, // @everyone
+        { id: uid, type: 1, allow },
+        { id: interaction.application_id, type: 1, allow: String(Number(allow) | 16) },
+      ],
+    });
+  await discordApi(env, "POST", `/channels/${channel.id}/messages`, {
+    content: `<@${uid}> ここはあなただけの解析チャンネルです。\n` +
+      "`/analyze` に動画を添付すると、結果はこのチャンネルのスレッドに返ります。" +
+      "ジャンル（スケート/ハンドリング等）を指定すると精度が上がります。\n" +
+      "終わったら下のボタンで削除できます。",
+    components: [actionRow(button("private:delete", "🗑️ このチャンネルを削除", 4))],
+  });
+  return { content: `🔒 プライベートチャンネルを作りました: <#${channel.id}>` };
+}
+
+async function deletePrivateChannel(env, interaction) {
+  const channel = await discordApi(env, "GET", `/channels/${interaction.channel_id}`);
+  if (!String(channel.name || "").startsWith("private-")) {
+    return { content: "このチャンネルはプライベート解析チャンネルではないため削除できません。" };
+  }
+  const owner = /owner:(\d+)/.exec(channel.topic || "")?.[1];
+  if (userId(interaction) !== owner && !isAdmin(env, interaction)) {
+    return { content: "チャンネルの所有者か管理者だけが削除できます。" };
+  }
+  await discordApi(env, "DELETE", `/channels/${interaction.channel_id}`);
+  return { content: "🗑️ チャンネルを削除しました。" };
+}
+
+function resultInfo(interaction) {
+  // custom_id: result:dm|share:<entryId>:<technique>:<score>
+  const parts = String(interaction.data.custom_id).split(":");
+  const link = interaction.guild_id && interaction.channel_id && interaction.message?.id
+    ? `https://discord.com/channels/${interaction.guild_id}/${interaction.channel_id}/${interaction.message.id}`
+    : "";
+  return { entryId: parts[2] ?? "", technique: parts[3] ?? "",
+           score: parts[4] ?? "", link };
+}
+function resultEmbed(interaction, title) {
+  const r = resultInfo(interaction);
+  const label = TECH_LABELS[r.technique] ?? r.technique;
+  return { title, color: COLOR_BLUE,
+    description: `**${label} ${r.score}/100**` +
+      (r.link ? `\n[解析結果（動画・スコアカード）を見る](${r.link})` : "") };
+}
+
+async function dmResult(env, interaction) {
+  const dm = await discordApi(env, "POST", "/users/@me/channels",
+    { recipient_id: userId(interaction) });
+  await discordApi(env, "POST", `/channels/${dm.id}/messages`,
+    { embeds: [resultEmbed(interaction, "🏒 解析結果")] });
+  return { content: "📩 DMに送りました。" };
+}
+
+async function shareResult(env, interaction) {
+  if (!env.SHARE_CHANNEL_ID) {
+    return { content: "⚙️ Worker変数 `SHARE_CHANNEL_ID`（共有先チャンネルID）が未設定です。" };
+  }
+  const embed = resultEmbed(interaction, "🌐 解析結果の共有");
+  embed.description = `<@${userId(interaction)}> さんの結果\n` + embed.description;
+  await discordApi(env, "POST", `/channels/${env.SHARE_CHANNEL_ID}/messages`,
+    { embeds: [embed] });
+  return { content: `🌐 <#${env.SHARE_CHANNEL_ID}> に共有しました。` };
+}
+
+// ---- Admin panel ----
+
+function adminPanel() {
+  return jsonResponse({ type: RESPONSE_MESSAGE, data: {
+    flags: EPHEMERAL,
+    embeds: [{ title: "🛠️ 管理者パネル", color: COLOR_AMBER,
+      description: "プロ動画ライブラリと統計を管理します。" }],
+    components: [actionRow(
+      button("admin:list", "🎬 プロ動画一覧"),
+      button("admin:add", "➕ プロ動画追加", 3),
+      button("admin:delete", "🗑️ プロ動画削除", 4),
+      button("admin:stats", "📊 統計"))],
+  }});
+}
+function modal(customId, title, fields) {
+  return jsonResponse({ type: RESPONSE_MODAL, data: {
+    custom_id: customId, title,
+    components: fields.map(([id, label, style = 1, required = true]) =>
+      actionRow({ type: 4, custom_id: id, label, style, required })),
+  }});
+}
+function modalValues(interaction) {
+  const out = {};
+  for (const row of interaction.data?.components ?? [])
+    for (const c of row.components ?? []) out[c.custom_id] = c.value ?? "";
+  return out;
+}
+const MANIFEST_PATH = "shared/pro_library/manifest.json";
+function b64encodeUtf8(s) { return btoa(unescape(encodeURIComponent(s))); }
+function b64decodeUtf8(s) { return decodeURIComponent(escape(atob(s.replace(/\n/g, "")))); }
+
+async function updateManifest(env, mutate, message) {
+  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
+  const url = `https://api.github.com/repos/${repo}/contents/${MANIFEST_PATH}`;
+  const headers = { authorization: `Bearer ${env.GH_TOKEN}`,
+    accept: "application/vnd.github+json", "user-agent": "hockeymotion-discord-worker" };
+  const get = await fetch(`${url}?ref=${env.GH_REF || "main"}`, { headers });
+  if (!get.ok) throw new Error(`GitHub Contents GET ${get.status}`);
+  const file = await get.json();
+  const manifest = JSON.parse(b64decodeUtf8(file.content));
+  const result = mutate(manifest);
+  const put = await fetch(url, { method: "PUT", headers,
+    body: JSON.stringify({ message, branch: env.GH_REF || "main", sha: file.sha,
+      content: b64encodeUtf8(JSON.stringify(manifest, null, 2) + "\n") }) });
+  if (!put.ok) throw new Error(`GitHub Contents PUT ${put.status}: ${(await put.text()).slice(0, 200)}`);
+  return result;
+}
+
+async function adminList(env) {
+  const templates = (await fetchRepoJson(env, MANIFEST_PATH)).templates ?? [];
+  const lines = templates.map(t =>
+    `- \`${t.id}\` **${t.title}** [${GENRE_LABELS[t.genre] ?? t.technique}]` +
+    (t.video_url ? " (外部URL)" : ""));
+  return { embeds: [{ title: `🎬 プロ動画一覧 (${templates.length}件)`,
+    description: lines.join("\n").slice(0, 4000) || "なし", color: COLOR_BLUE }] };
+}
+async function adminStats(env) {
+  const entries = (await fetchRepoJson(env, "bot/history.json")).entries ?? [];
+  const byTech = {};
+  for (const e of entries) (byTech[e.technique] ??= []).push(e.overall);
+  const lines = [`総解析数: **${entries.length}件**`];
+  for (const [tech, scores] of Object.entries(byTech)) {
+    const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+    lines.push(`- ${TECH_LABELS[tech] ?? tech}: ${scores.length}件 / 平均${avg}点 / 最高${Math.max(...scores)}点`);
+  }
+  return { embeds: [{ title: "📊 統計", description: lines.join("\n"), color: COLOR_GREEN }] };
+}
+async function adminAdd(env, interaction) {
+  const v = modalValues(interaction);
+  const genre = GENRE_TECHNIQUE[v.genre] ? v.genre : "auto";
+  const id = "pro_custom_" + Date.now().toString(36);
+  await updateManifest(env, manifest => {
+    manifest.templates.push({
+      id, title: v.title, subtitle: v.description || "",
+      technique: GENRE_TECHNIQUE[genre] ?? "stickhandling", genre,
+      camera_angle: "front", surface: "ice", video_file: "", video_url: v.url,
+      overall_score: null, attribution: "管理者追加（外部URL、実ファイル未取り込み）",
+    });
+  }, `feat(pro): admin added ${id} via Discord`);
+  return { content: `➕ プロ動画を追加しました: **${v.title}** (id: \`${id}\`)。/pro に即反映されます。` };
+}
+async function adminDelete(env, interaction) {
+  const { id } = modalValues(interaction);
+  let removed = null;
+  await updateManifest(env, manifest => {
+    const i = manifest.templates.findIndex(t => t.id === id.trim());
+    if (i >= 0) removed = manifest.templates.splice(i, 1)[0];
+  }, `feat(pro): admin removed ${id} via Discord`);
+  return { content: removed
+    ? `🗑️ 削除しました: **${removed.title}** (\`${id}\`)`
+    : `id \`${id}\` は見つかりませんでした。` };
+}
+
+function handleComponent(env, interaction, ctx) {
+  const id = String(interaction.data?.custom_id ?? "");
+  if (id === "panel:private") {
+    return needToken(env) ?? deferredWork(ctx, interaction,
+      () => createPrivateChannel(env, interaction));
+  }
+  if (id === "private:delete") {
+    return needToken(env) ?? deferredWork(ctx, interaction,
+      () => deletePrivateChannel(env, interaction));
+  }
+  if (id.startsWith("result:dm:")) {
+    return needToken(env) ?? deferredWork(ctx, interaction,
+      () => dmResult(env, interaction));
+  }
+  if (id.startsWith("result:share:")) {
+    return needToken(env) ?? deferredWork(ctx, interaction,
+      () => shareResult(env, interaction));
+  }
+  if (id.startsWith("admin:")) {
+    if (!isAdmin(env, interaction)) return ephemeral("管理者だけが使えます。");
+    if (id === "admin:list") return deferredWork(ctx, interaction, () => adminList(env));
+    if (id === "admin:stats") return deferredWork(ctx, interaction, () => adminStats(env));
+    if (id === "admin:add") return modal("admin:add:modal", "プロ動画追加", [
+      ["title", "タイトル"], ["url", "動画URL"],
+      ["genre", "ジャンル (skate/handling/skate_handling/shooting/passing)"],
+      ["description", "説明", 2, false]]);
+    if (id === "admin:delete") return modal("admin:delete:modal", "プロ動画削除",
+      [["id", "削除するプロ動画のid"]]);
+  }
+  return ephemeral("未対応のボタンです。");
+}
+
+function handleModal(env, interaction, ctx) {
+  const id = String(interaction.data?.custom_id ?? "");
+  if (!isAdmin(env, interaction)) return ephemeral("管理者だけが使えます。");
+  if (id === "admin:add:modal")
+    return deferredWork(ctx, interaction, () => adminAdd(env, interaction));
+  if (id === "admin:delete:modal")
+    return deferredWork(ctx, interaction, () => adminDelete(env, interaction));
+  return ephemeral("未対応のフォームです。");
+}
+
 
 export default {
   async fetch(request, env, ctx) {
@@ -210,6 +493,17 @@ export default {
         INSTANT_COMMANDS.has(interaction.data?.name)) {
       return interaction.data.name === "pb"
         ? handlePb(env, interaction) : handlePro(env, interaction);
+    }
+    if (interaction.type === INTERACTION_COMPONENT) {
+      return handleComponent(env, interaction, ctx);
+    }
+    if (interaction.type === INTERACTION_MODAL) {
+      return handleModal(env, interaction, ctx);
+    }
+    if (interaction.type === INTERACTION_COMMAND &&
+        interaction.data?.name === "admin") {
+      return isAdmin(env, interaction) ? adminPanel()
+        : ephemeral("管理者だけが使えます。");
     }
     if (interaction.type === INTERACTION_COMMAND &&
         KNOWN_COMMANDS.has(interaction.data?.name)) {

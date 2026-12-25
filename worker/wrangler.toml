@@ -1,6 +1,7 @@
 # HockeyMotion Discord Interactions Endpoint
 # Deploy:  cd worker && npx wrangler deploy
-# Secret:  npx wrangler secret put GH_TOKEN   (never commit the token)
+# Secrets: npx wrangler secret put GH_TOKEN        (never commit tokens)
+#          npx wrangler secret put DISCORD_TOKEN   (Bot token, for buttons/admin)
 name = "hockeymotion-discord"
 main = "index.js"
 compatibility_date = "2025-01-01"
@@ -12,3 +13,11 @@ DISCORD_PUBLIC_KEY = "6d690576589666aeb0b1113fcc74a06b2ed4452c4a591bf1efedf3ddd6
 GH_REPO = "kentotanaka22209/HockeyMotion"
 GH_WORKFLOW = "analyze.yml"
 GH_REF = "main"
+
+# --- Button UI / admin panel ---
+# Category id that private analysis channels are created under
+PRIVATE_CATEGORY_ID = "1585976694701957290"
+# Channel id that "🌐 全体に共有" posts result summaries to
+SHARE_CHANNEL_ID = "1585976716843814994"
+# Discord user id allowed to use /admin (server owner)
+ADMIN_USER_ID = "963912153482543164"
