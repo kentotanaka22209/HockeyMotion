@@ -128,6 +128,10 @@ _DATABRICKS_RE = re.compile(r"\bdapi[0-9a-f]{32,}\b")
 _CLERK_PK_RE = re.compile(r"\bpk_(?:live|test)_[A-Za-z0-9]{16,}\b")
 _RUNPOD_RE = re.compile(r"\brpa_[A-Za-z0-9_-]{20,}\b")
 _BRAVE_RE = re.compile(r"\bBSA[A-Za-z0-9_-]{20,}\b")
+_RENDER_RE = re.compile(r"\brnd_[A-Za-z0-9]{20,}\b")
+_FLY_RE = re.compile(r"\b(?:FlyV1\s+\S+|f[om]1_[A-Za-z0-9_-]{20,})")
+_DOCKER_RE = re.compile(r"\bdckr_pat_[A-Za-z0-9_-]{20,}\b")
+_ONEPASSWORD_RE = re.compile(r"\bops_eyJ[A-Za-z0-9_-]{20,}\b")
 
 
 def redact(text) -> str:
@@ -190,6 +194,10 @@ def redact(text) -> str:
     s = _CLERK_PK_RE.sub("[token]", s)
     s = _RUNPOD_RE.sub("[token]", s)
     s = _BRAVE_RE.sub("[token]", s)
+    s = _RENDER_RE.sub("[token]", s)
+    s = _FLY_RE.sub("[token]", s)
+    s = _DOCKER_RE.sub("[token]", s)
+    s = _ONEPASSWORD_RE.sub("[token]", s)
     s = _CRED_URL_RE.sub(r"\1[token]@", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)

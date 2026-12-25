@@ -615,7 +615,12 @@ def _dark_blob_candidates(bgr: np.ndarray, cx: float, cy: float,
         # circularity alone; penalize log-area deviation.
         expected = math.pi * (0.075 * torso) ** 2
         area_pen = 0.35 * abs(math.log(max(area, 1.0) / expected))
-        score = circularity - 0.5 * dist / max(radius, 1.0) - area_pen
+        # A puck seen side-on is wider than tall (ellipse); a tall
+        # blob is a skate boot / shin guard. Penalize only tallness
+        # so legitimate wide puck ellipses keep their score.
+        aspect_pen = 0.45 * math.log(bh / bw) if bh > bw else 0.0
+        score = (circularity - 0.5 * dist / max(radius, 1.0)
+                 - area_pen - aspect_pen)
         out.append((pos, score))
     return sorted(out, key=lambda t: -t[1])
 
