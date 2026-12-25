@@ -1,1 +1,26 @@
-{"entries": []}
+{
+ "entries": [
+  {
+   "id": "315d7dbd0938",
+   "genre": "auto",
+   "ts": "2026-12-25T11:16:53+00:00",
+   "technique": "forward_stride",
+   "overall": 90,
+   "axes": {
+    "stance": 81,
+    "rom_power": 95,
+    "vision": 100,
+    "tempo_release": 100,
+    "stability": 82
+   },
+   "summary": {
+    "look_up_ratio": 1.0,
+    "avg_knee_angle": 152.4,
+    "dribble_hz": 1.13,
+    "weight_transfer_vel": 4.296,
+    "quick_release_ms": 733.3
+   },
+   "message_url": "https://discord.com/channels/1585884257161711710/1585979647500230707/1585979652143583324"
+  }
+ ]
+}
