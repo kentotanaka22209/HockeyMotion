@@ -408,6 +408,28 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                 b = a + (b - a) * (1.8 * med / lens[i])
                 filled[i][child] = [float(b[0]), float(b[1]),
                                     filled[i][child][2]]
+    # Ear-shoulder stretch clamp: when the whole head snaps to
+    # another player, nose-ear lengths stay plausible and the neck
+    # check only pulls the nose back, leaving ears stranded (which
+    # corrupts head-up / vision metrics). Ear-to-same-shoulder
+    # distance is near-rigid; stretch-only policing (>60% over
+    # median) because head tilt legitimately shrinks it.
+    for parent, child in (("l_shoulder", "l_ear"), ("r_shoulder", "r_ear")):
+        if parent not in pose_keys or child not in pose_keys or n < 5:
+            continue
+        lens = []
+        for i in range(n):
+            a = np.array(filled[i][parent][:2]); b = np.array(filled[i][child][:2])
+            lens.append(float(np.linalg.norm(b - a)))
+        med = float(np.median(lens))
+        if med <= 1.0:
+            continue
+        for i in range(n):
+            if lens[i] > 1.6 * med:
+                a = np.array(filled[i][parent][:2]); b = np.array(filled[i][child][:2])
+                b = a + (b - a) * (1.6 * med / lens[i])
+                filled[i][child] = [float(b[0]), float(b[1]),
+                                    filled[i][child][2]]
     # Whole-limb stretch clamp: shoulder-wrist / hip-ankle total
     # length cannot exceed the straight limb, but projected length
     # shrinks legitimately when the joint bends, so only stretch is

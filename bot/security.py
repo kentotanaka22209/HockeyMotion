@@ -71,7 +71,7 @@ _KEY_PARAM_RE = re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|token)=[^&\s]+"
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
 _SK_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")
 _AWS_RE = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
-_SLACK_RE = re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")
+_SLACK_RE = re.compile(r"\bxox[baprsce](?:\.xox[baprs])?-[A-Za-z0-9-]{10,}\b")
 _PEM_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)
 _WEBHOOK_RE = re.compile(r"webhooks/\d+/[A-Za-z0-9._-]+")
 _PASSWORD_RE = re.compile(r"(?i)\b(password|passwd|secret)\s*[:=]\s*\S+")
@@ -79,7 +79,7 @@ _AUTH_RE = re.compile(r"(?i)\bauthorization\s*:\s*\S+(?:\s+\S+)?")
 _GITLAB_RE = re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b")
 _NPM_RE = re.compile(r"\bnpm_[A-Za-z0-9]{30,}\b")
 _PYPI_RE = re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}\b")
-_DSN_RE = re.compile(r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^\s]+")
+_DSN_RE = re.compile(r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|ftp)://[^\s]+")
 _HF_RE = re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")
 _STRIPE_RE = re.compile(r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b")
 _TWILIO_RE = re.compile(r"\bSK[0-9a-f]{32}\b")
@@ -119,6 +119,11 @@ _OPENROUTER_RE = re.compile(r"\bsk-or-(?:v1-)?[A-Za-z0-9_-]{20,}\b")
 _VOYAGE_RE = re.compile(r"\bpa-[A-Za-z0-9_-]{20,}\b")
 _JINA_RE = re.compile(r"\bjina_[A-Za-z0-9_-]{20,}\b")
 _TAVILY_RE = re.compile(r"\btvly-[A-Za-z0-9_-]{20,}\b")
+# ElevenLabs-style sk_<hex> keys (distinct from OpenAI sk-...).
+_ELEVENLABS_RE = re.compile(r"\bsk_[0-9a-f]{32,}\b")
+# Any scheme://user:password@host credential URL (amqp/ftp/ssh/...);
+# http(s) URLs are already scrubbed whole by _URL_RE.
+_CRED_URL_RE = re.compile(r"\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@")
 
 
 def redact(text) -> str:
@@ -176,6 +181,8 @@ def redact(text) -> str:
     s = _VOYAGE_RE.sub("[token]", s)
     s = _JINA_RE.sub("[token]", s)
     s = _TAVILY_RE.sub("[token]", s)
+    s = _ELEVENLABS_RE.sub("[token]", s)
+    s = _CRED_URL_RE.sub(r"\1[token]@", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)
     s = _AUTH_RE.sub("authorization: [token]", s)
