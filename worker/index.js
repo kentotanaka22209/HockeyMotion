@@ -51,7 +51,7 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   skate_handling: ["stickhandling", "crossover", "forward_stride"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export", "sessions", "peak", "volume", "recovery", "distribution"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -413,6 +413,11 @@ const COMMAND_CHANNELS = {
   milestone: ["growth_log", "home", "private", "thread"],
   calendar: ["growth_log", "home", "private", "thread"],
   export: ["growth_log", "home", "private", "thread"],
+  recovery: ["growth_log", "home", "private", "thread"],
+  distribution: ["growth_log", "home", "private", "thread"],
+  volume: ["growth_log", "home", "private", "thread"],
+  peak: ["growth_log", "home", "private", "thread"],
+  sessions: ["growth_log", "home", "private", "thread"],
   admin: ["admin_panel"],
   // help / pro / quiz: ephemeral learning tools, allowed anywhere.
 };
@@ -1394,6 +1399,110 @@ async function handleExport(env, interaction) {
     .filter(e=>e&&e.user_id===userId(interaction));
   return embedReply("⬇️ 記録エクスポート", exportLines(mine).join("\n"), COLOR_BLUE, true);
 }
+
+// --- loop14: sessions / peak / volume / recovery (own history only) ---
+function dayGroups(entries){
+  const rows=validEntries(entries).filter(e=>jstDay(e.ts));
+  const by={}; for(const e of rows){const d=jstDay(e.ts);(by[d]??=[]).push(e);}
+  return {rows,by,days:Object.keys(by).sort()};
+}
+function sessionLines(entries){
+  const {by,days}=dayGroups(entries);
+  if(!days.length) return ["記録がまだありません。まず `/analyze` で1本撮ろう。"];
+  const lines=["直近7セッション（1日=1セッション）:"];
+  for(const d of days.slice(-7).reverse()){
+    const es=by[d], avg=es.reduce((a,e)=>a+e.overall,0)/es.length;
+    const techs=[...new Set(es.map(e=>TECH_LABELS[e.technique]??e.technique))].slice(0,3).join("・");
+    lines.push(`**${d}** ${es.length}本 平均${avg.toFixed(1)}点 ベスト${maxOf(es.map(e=>e.overall))}点（${techs}）`);
+  }
+  lines.push("日々の空白は `/calendar`、次の一手は `/next`。");
+  return lines;
+}
+async function handleSessions(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🎬 セッション履歴", sessionLines(mine).join("\n"), COLOR_BLUE, true);
+}
+function peakLines(entries){
+  const {by,days}=dayGroups(entries);
+  if(!days.length) return ["記録がまだありません。まず `/analyze` で1本撮ろう。"];
+  let bestDay=null,bestAvg=-1,mostDay=null,mostN=0;
+  for(const d of days){const es=by[d],avg=es.reduce((a,e)=>a+e.overall,0)/es.length;
+    if(avg>bestAvg){bestAvg=avg;bestDay=d;} if(es.length>mostN){mostN=es.length;mostDay=d;}}
+  const all=days.flatMap(d=>by[d]);
+  const top=[...all].sort((a,b)=>b.overall-a.overall)[0];
+  return [`🏆 ベストセッション: **${bestDay}** 平均${bestAvg.toFixed(1)}点（${by[bestDay].length}本）`,
+    `🔥 最多セッション: **${mostDay}** ${mostN}本`,
+    `⭐ 最高の1本: **${top.overall}点** ${TECH_LABELS[top.technique]??top.technique}（${jstDay(top.ts)}）`,
+    "再現のコツは `/checklist`、継続は `/streak`。"];
+}
+async function handlePeak(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🏆 ピーク記録", peakLines(mine).join("\n"), COLOR_GREEN, true);
+}
+function volumeLines(entries, now=new Date()){
+  const {rows}=dayGroups(entries);
+  if(!rows.length) return ["記録がまだありません。まず `/analyze` で1本撮ろう。"];
+  const today=jstDay(now.toISOString()), base=new Date(today+"T00:00:00Z").getTime();
+  const lines=["直近4週の練習量（本数）:"];
+  for(let w=3;w>=0;w--){
+    const from=new Date(base-(w*7+6)*86400_000).toISOString().slice(0,10);
+    const to=new Date(base-w*7*86400_000).toISOString().slice(0,10);
+    const es=rows.filter(e=>{const d=jstDay(e.ts);return d>=from&&d<=to;});
+    const bar="█".repeat(Math.min(20,es.length));
+    lines.push(`${from.slice(5)}週 ${bar} ${es.length}本`+(es.length?` 平均${(es.reduce((a,e)=>a+e.overall,0)/es.length).toFixed(1)}点`:""));
+  }
+  lines.push("量と質の両立は `/plan`、月別は `/season`。");
+  return lines;
+}
+async function handleVolume(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("📊 練習量", volumeLines(mine).join("\n"), COLOR_BLUE, true);
+}
+function recoveryLines(entries, now=new Date()){
+  const {rows,days}=dayGroups(entries);
+  if(!days.length) return ["記録がまだありません。まず `/analyze` で1本撮ろう。"];
+  const today=jstDay(now.toISOString());
+  const last=days[days.length-1];
+  const gap=Math.round((new Date(today+"T00:00:00Z")-new Date(last+"T00:00:00Z"))/86400_000);
+  const last7=rows.filter(e=>jstDay(e.ts)>=new Date(new Date(today+"T00:00:00Z").getTime()-6*86400_000).toISOString().slice(0,10));
+  const active7=new Set(last7.map(e=>jstDay(e.ts))).size;
+  let advice;
+  if(gap>=4) advice="間が空いてる。今日は軽く1本、感覚を取り戻そう（`/warmup`）。";
+  else if(active7>=6) advice="直近7日でほぼ毎日。今日は休むか、クイズだけでも十分（`/quiz`）。";
+  else if(gap===0) advice="今日すでに記録あり。追加するなら弱点軸を1本だけ（`/drill`）。";
+  else advice="いいペース。今日1本撮れば継続が伸びる（`/today`）。";
+  return [`最終記録: **${last}**（${gap}日前）`,`直近7日: **${last7.length}本** / 活動**${active7}日**`,advice];
+}
+async function handleRecovery(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🌿 リカバリー", recoveryLines(mine).join("\n"), COLOR_GREEN, true);
+}
+
+
+// /distribution: own score histogram by decade + median/quartiles.
+function distributionLines(entries){
+  const rows=validEntries(entries);
+  if(!rows.length) return ["記録がまだありません。まず `/analyze` で1本撮ろう。"];
+  const scores=rows.map(e=>e.overall).sort((a,b)=>a-b);
+  const q=p=>scores[Math.min(scores.length-1,Math.floor(p*scores.length))];
+  const lines=[`全${scores.length}本 中央値**${q(0.5)}点**（下位25% ${q(0.25)}点 / 上位25% ${q(0.75)}点）`];
+  for(let lo=90;lo>=0;lo-=10){
+    const n=scores.filter(x=>x>=lo&&(lo===90?x<=100:x<lo+10)).length;
+    if(n||lo>=50) lines.push(`${lo}点台 ${"█".repeat(Math.min(20,n))} ${n}本`);
+  }
+  lines.push("安定度は `/consistency`、予測は `/forecast`。");
+  return lines;
+}
+async function handleDistribution(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("📈 スコア分布", distributionLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
 // /checklist: pre-shoot checklist by genre (anywhere, ephemeral).
 const SHOOT_CHECKLISTS = {
   skate: ["横〜斜め45度から全身（頭〜スケート靴）が入る距離", "カメラ固定・水平、ズームしすぎない", "10秒程度、同じ動作を3回以上"],
@@ -1490,7 +1599,7 @@ function handleHelp() {
         "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
         "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
         "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
-        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
+        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/sessions` 日別セッション・`/peak` ピーク・`/volume` 練習量・`/recovery` 休み方・`/distribution` スコア分布・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
       ].join("\n\n") }],
     components: [
       { type: 1, components: [{
@@ -2200,7 +2309,7 @@ function handleComponent(env, interaction, ctx) {
     const cat = interaction.data?.values?.[0] ?? "analyze";
     const texts = {
       analyze: "🎯 **動画解析**\n①🔒専用チャンネルを作る ②その中で `/analyze` に動画添付（必須は動画だけ） ③数分待つ。\nジャンル・比べる相手・利き手は任意。15秒程度・全身が大きく映る動画が精度◎。",
-      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分、`/goal` 目標までの差と到達目安、\`/drill\` 弱点軸メニュー、`/streak` 14日継続カレンダー、`/report` 7/28日レポート、`/today` 今日やること、`/next` 次に撮る1本、`/consistency` スコア安定度、`/forecast` スコア予測、`/axis` 5軸プロフィール、`/plan` 週間プラン、`/season` 月別サマリー、`/milestone` 次のマイルストーン、`/calendar` 28日活動カレンダー、`/export` 直近30本CSV、`/warmup` ウォームアップ、`/badge` 実績バッジ、`/checklist` 撮影チェック（📈-growth-log）。",
+      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分、`/goal` 目標までの差と到達目安、\`/drill\` 弱点軸メニュー、`/streak` 14日継続カレンダー、`/report` 7/28日レポート、`/today` 今日やること、`/next` 次に撮る1本、`/consistency` スコア安定度、`/forecast` スコア予測、`/axis` 5軸プロフィール、`/plan` 週間プラン、`/season` 月別サマリー、`/milestone` 次のマイルストーン、`/calendar` 28日活動カレンダー、`/export` 直近30本CSV、`/sessions` 日別セッション、`/peak` ピーク記録、`/volume` 練習量、`/recovery` 休み方の目安、`/distribution` スコア分布、`/warmup` ウォームアップ、`/badge` 実績バッジ、`/checklist` 撮影チェック（📈-growth-log）。",
       iq: "🧠 **IQ・試合**\n`/quiz` 戦術4択（どこでも可）、`/iq` YouTubeプロ試合の解説、`/match` 自分の試合クリップ分析（🧠-match-iqか専用チャンネル）。",
       voice: VOICE_GUIDE,
       share: "🌐 **共有**\n解析結果は専用チャンネル内だけ。結果下のボタンでDM送信・全体共有（確認ステップあり、実体コピーなので専用チャンネルを消しても残ります）。",
@@ -2403,7 +2512,7 @@ export default {
         user_id: userId(interaction) });
       const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport,
+               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport, sessions: handleSessions, peak: handlePeak, volume: handleVolume, recovery: handleRecovery, distribution: handleDistribution,
              }[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
@@ -2457,7 +2566,7 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
-  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, handleWarmup, WARMUPS, handleSeason, seasonLines, handleMilestone, milestoneLines, handleCalendar, calendarLines, handleExport, exportLines, maxOf, minOf, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
+  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, handleWarmup, WARMUPS, handleSeason, seasonLines, handleMilestone, milestoneLines, handleCalendar, calendarLines, handleExport, exportLines, handleSessions, sessionLines, handlePeak, peakLines, handleVolume, volumeLines, handleRecovery, recoveryLines, handleDistribution, distributionLines, maxOf, minOf, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
