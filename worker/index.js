@@ -214,7 +214,7 @@ function actionRow(...buttons) { return { type: 1, components: buttons }; }
 function genreSelect() {
   return { type: 1, components: [{
     type: 3, custom_id: "panel:genre",
-    placeholder: "ジャンルを選ぶ（選んだら/analyzeで動画添付だけ）",
+    placeholder: "① ジャンルを選ぶ（任意・わからなければ自動判定）",
     options: [
       { label: "⛸️ スケート", value: "skate" },
       { label: "🏒 ハンドリング", value: "handling" },
@@ -300,11 +300,13 @@ function resolveDrill(env, interaction, now = Date.now()) {
 }
 
 // Channel roles: each command belongs somewhere, so channels mean
-// something. Known channels are checked by id; unknown channels are
-// looked up once via the Discord API (private analysis channels and
-// threads of allowed channels pass, anything else is guided to the
-// right channel). Lookup failure / no token fails open so a config
-// mistake never locks everyone out. Admin is exempt.
+// something. form-inbox / home are reception panels only (button to
+// create a private channel); /analyze runs only in a private channel
+// or a thread so results never spam shared channels. Known channels
+// are checked by id; unknown channels are looked up once via the
+// Discord API (private channels / threads pass, anything else is
+// guided). Lookup failure / no token fails open so a config mistake
+// never locks everyone out. Admin is exempt.
 const DEFAULT_CHANNEL_IDS = {
   form_inbox: "1585889365706547200",   // 🎯-form-inbox
   match_iq: "1585889368088911916",     // 🧠-match-iq
@@ -319,14 +321,18 @@ const CHANNEL_ENV_KEYS = {
 };
 const CHANNEL_LABELS = { form_inbox: "🎯-form-inbox", match_iq: "🧠-match-iq",
   growth_log: "📈-growth-log", admin_panel: "🛠️-admin-panel",
-  home: "📌-はじめに", private: "🔒プライベート解析" };
+  home: "📌-はじめに", private: "🔒プライベート解析",
+  thread: "スレッド" };
 const COMMAND_CHANNELS = {
-  analyze: ["form_inbox", "home", "private"],
-  iq: ["match_iq", "private"],
-  match: ["match_iq", "private"],
-  pb: ["growth_log", "home", "private"],
-  leaderboard: ["growth_log", "home", "private"],
-  mystats: ["growth_log", "home", "private"],
+  // form-inbox / home are reception panels only: running /analyze
+  // there would spam the shared channel with results, so analysis
+  // runs only in a private channel or a thread.
+  analyze: ["private", "thread"],
+  iq: ["match_iq", "private", "thread"],
+  match: ["match_iq", "private", "thread"],
+  pb: ["growth_log", "home", "private", "thread"],
+  leaderboard: ["growth_log", "home", "private", "thread"],
+  mystats: ["growth_log", "home", "private", "thread"],
   admin: ["admin_panel"],
   // help / pro / quiz: ephemeral learning tools, allowed anywhere.
 };
@@ -355,11 +361,10 @@ async function lookupChannelKind(env, channelId, depth = 0) {
         String(env.PRIVATE_CATEGORY_ID || "") ||
         String(ch.name || "").startsWith("private-")) {
       kind = "private";
-    } else if ((ch.type === 11 || ch.type === 12) && ch.parent_id &&
-               depth < 2) {
-      // Thread: inherits the parent channel's role (result threads
-      // live under form-inbox / private channels).
-      kind = await lookupChannelKind(env, ch.parent_id, depth + 1);
+    } else if (ch.type === 11 || ch.type === 12) {
+      // Thread: results stay inside it, so it never spams the parent
+      // channel; analysis and record commands may run here.
+      kind = "thread";
     } else {
       kind = "other";
     }
@@ -374,6 +379,19 @@ async function checkChannelGate(env, interaction) {
   if (!allowed || isAdmin(env, interaction)) return null;
   const kind = await lookupChannelKind(env, interaction.channel_id);
   if (!kind || allowed.includes(kind)) return null;
+  if (name === "analyze") {
+    // Reception channels (form-inbox / home) and everywhere else:
+    // guide to a private channel with a one-tap button instead of
+    // letting results spam the shared channel.
+    return ephemeral(
+      "🔒 解析は**自分専用チャンネル**の中で行います" +
+      "（ここで実行すると結果でチャンネルが埋まってしまいます）。\n\n" +
+      "下のボタンでプライベートチャンネルを作って、" +
+      "その中で `/analyze` に動画を添付してください。" +
+      "必須は動画だけで、他は全部任意です。",
+      { components: [actionRow(
+          button("panel:private", "🔒 プライベート解析チャンネルを作る"))] });
+  }
   const ids = channelIds(env);
   const targets = allowed.filter(k => ids[k])
     .map(k => `<#${ids[k]}>（${CHANNEL_LABELS[k]}）`).join(" か ");
@@ -381,10 +399,7 @@ async function checkChannelGate(env, interaction) {
     ? "、または🔒プライベート解析チャンネル" : "";
   return ephemeral(
     `📍 \`/${name}\` はこのチャンネルでは使えません。` +
-    `${targets}${privateHint} で実行してください。` +
-    (name === "analyze"
-      ? "（📌-はじめに / 🎯-form-inbox のパネルから" +
-        "プライベート解析チャンネルも作れます）" : ""));
+    `${targets}${privateHint} で実行してください。`);
 }
 
 // Per-user /analyze cooldown (best effort: in-memory, per isolate).
@@ -449,12 +464,12 @@ function checkAnalyzeGate(env, interaction) {
   if (interaction.data?.name === "analyze") {
     const pro = resolveProSelection(opts, proVideo);
     if (pro.mode === "custom" && !proVideo) {
-      return ephemeral("❌ 比較対象「自前プロ」には pro_video に" +
+      return ephemeral("❌ 比べる相手「自分の動画と比べる」には pro_video に" +
         "お手本動画を添付してください。" +
         "（自動で選ぶ場合は pro_mode=auto）");
     }
     if (pro.mode === "template" && !pro.template) {
-      return ephemeral("❌ 比較対象「テンプレートから選ぶ」には " +
+      return ephemeral("❌ 比べる相手「お手本リストから選ぶ」には " +
         "pro_template でお手本を選んでください。（一覧は `/pro`）");
     }
     if (proVideo) {
@@ -612,18 +627,32 @@ async function handlePro(env, interaction, ephemeralFlag = false) {
 function handleHelp() {
   return jsonResponse({ type: RESPONSE_MESSAGE, data: {
     flags: EPHEMERAL,
-    embeds: [{ title: "🏒 HockeyMotion 使い方", color: COLOR_BLUE,
+    embeds: [{ title: "🏒 HockeyMotion 使い方（はじめての人向け）",
+      color: COLOR_BLUE,
       description: [
-        "🌱 **はじめての人は3ステップ**: ①🔒プライベート解析を作る " +
-        "②動画を `/analyze` に添付（ジャンル指定で精度UP） " +
-        "③結果の「今週直す1点」を意識してもう1本。記録は `/mystats`。",
-        "**解析**: 🎯-form-inbox かプライベートチャンネルで `/analyze` に動画を添付" +
-        "（チャンネルごとに使えるコマンドが決まっています）。" +
-        "パネルでジャンルを選んでおけば、次回 `/analyze` は動画添付だけでOK。" +
-        "比較対象は pro_mode で自動／テンプレート／自前プロ動画から選べます。",
-        "**結果ボタン**: 📩DMに送る / 🌐全体に共有 / 🔁L/R反転で再解析 / 📊成長グラフ",
-        "**記録**: `/mystats` 自分の成績、`/pb` 自己ベストTOP5、`/leaderboard` 全員の種目別ベスト",
-        "**学ぶ**: `/pro` プロお手本、`/quiz` 戦術IQクイズ、`/iq` プロ試合解説、`/match` 自分の試合分析",
+        "**動画を解析する手順は3ステップだけ**",
+        "① **🔒 自分専用チャンネルを作る**\n" +
+        "下のボタンを押すだけ。結果は自分にしか見えません。",
+        "② **その中で `/analyze` と打って、動画を添付する**\n" +
+        "`video` に自分の動画（15秒くらいまで）を入れたら送信。" +
+        "**必須は動画だけ**で、他の項目は全部任意です。",
+        "③ **数分待つ**\n" +
+        "骨格動画・100点スコア・プロとの比較動画・" +
+        "「今週直す1点」がスレッドに届きます。",
+        "⚠️ 🎯-form-inbox と 📌-はじめに は受付専用です。" +
+        "そこで `/analyze` しても解析は始まらず、" +
+        "専用チャンネル作りの案内が出ます（結果で埋まらないため）。",
+        "**任意項目（慣れてからでOK）**\n" +
+        "・`drill`: 動きの種類（スケート/シュート等）。" +
+        "省略で自動判定。専用チャンネル内のセレクトで選んでもOK\n" +
+        "・`pro_mode`: 比べる相手（自動／テンプレート／自前プロ動画）。省略で自動\n" +
+        "・`hand`: 利き手（省略で右利き）／`focus`: 画面で自分がいる位置\n" +
+        "・`start`・`end`: 動画の何秒目から何秒目まで解析するか",
+        "**他のコマンド**\n" +
+        "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
+        "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
+        "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
+        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）",
       ].join("\n\n") }],
     components: [actionRow(
       button("panel:private", "🔒 プライベート解析を作る"),
@@ -677,9 +706,9 @@ async function handleMystats(env, interaction) {
     return mystatsReply(
       "まだあなたの解析記録がありません。\n\n" +
       "🌱 **はじめての3ステップ**\n" +
-      "1. `/help` のボタンで🔒プライベート解析チャンネルを作る\n" +
-      "2. そこで `/analyze` に動画を添付（ジャンル指定で精度UP）\n" +
-      "3. 結果の「今週直す1点」を意識してもう1本撮る" +
+      "① `/help` のボタンで🔒自分専用チャンネルを作る\n" +
+      "② その中で `/analyze` に動画を添付（必須は動画だけ）\n" +
+      "③ 結果の「今週直す1点」を意識してもう1本撮る" +
       (quizLine ? `\n\n${quizLine}` : "") + `\n\n${settingLine}`,
       COLOR_AMBER, optedOut);
   }
@@ -849,13 +878,18 @@ async function createPrivateChannel(env, interaction) {
       ],
     });
   await discordApi(env, "POST", `/channels/${channel.id}/messages`, {
-    content: `<@${uid}> ここはあなただけの解析チャンネルです。\n` +
-      "🌱 **はじめての3ステップ**\n" +
-      "1. 下のセレクトでジャンルを選んだら、`/analyze` は動画添付だけ" +
-      "（比較対象は pro_mode で自動／テンプレート／自前プロも選べます）\n" +
-      "2. 結果スレッドの骨格動画・スコア・「今週直す1点」を確認\n" +
-      "3. 意識してもう1本撮って再解析。推移は `/mystats`\n" +
-      "終わったら下のボタンで削除できます。",
+    content: `<@${uid}> ここはあなただけの解析チャンネルです。\n\n` +
+      "**動画を解析する手順**\n" +
+      "① 下のセレクトでジャンルを選ぶ（任意。わからなければ" +
+      "「自動判定」か、選ばなくてもOK）\n" +
+      "② `/analyze` と打って、`video` に自分の動画を添付して送信" +
+      "（**必須は動画だけ**、他は全部任意）\n" +
+      "③ 数分待つと、骨格動画・スコア・プロ比較・" +
+      "「今週直す1点」がスレッドに届きます\n\n" +
+      "慣れたら `pro_mode` で比べる相手（自動／テンプレート／" +
+      "自前プロ動画）も選べます。推移は `/mystats`、" +
+      "使い方は `/help`。\n" +
+      "終わったら下のボタンでこのチャンネルを削除できます。",
     components: [genreSelect(),
       actionRow(button("private:delete", "🗑️ このチャンネルを削除", 4))],
   });
@@ -1020,8 +1054,8 @@ async function dispatchMirror(env, interaction) {
 // input), so it guides to /analyze with pro_mode=custom + pro_video.
 const CUSTOM_PRO_GUIDE =
   "🎬 自前プロと比較するには、`/analyze` で自分の動画（video）と" +
-  "お手本動画（pro_video）を両方添付し、pro_mode に「自前プロ動画」を" +
-  "選んでください。ジャンルはパネルで選んでおけば省略できます。";
+  "お手本動画（pro_video）を両方添付し、pro_mode に「自分の動画と比べる」を" +
+  "選んでください。ジャンルは専用チャンネル内のセレクトで選んでおけば省略できます。";
 async function dispatchProChange(env, interaction) {
   const entryId = String(interaction.data.custom_id).split(":")[2];
   const value = interaction.data?.values?.[0] ?? "auto";
@@ -1203,10 +1237,20 @@ function handleComponent(env, interaction, ctx) {
   if (id === "panel:genre") {
     const genre = interaction.data?.values?.[0] ?? "auto";
     setGenrePreference(userId(interaction), genre);
-    return ephemeral(
-      `✅ ジャンル「${GENRE_LABELS[genre] ?? genre}」を覚えました（15分間）。\n` +
-      "あとは `/analyze` で動画を添付するだけです" +
-      "（drill を指定した場合はそちらが優先されます）。");
+    return (async () => {
+      const kind = await lookupChannelKind(env, interaction.channel_id);
+      const inPrivate = kind === "private" || kind === "thread";
+      return ephemeral(
+        `✅ ジャンル「${GENRE_LABELS[genre] ?? genre}」を覚えました（15分間）。\n` +
+        (inPrivate
+          ? "あとはこのチャンネルで `/analyze` に動画を添付するだけです" +
+            "（必須は動画だけ）。"
+          : "解析は自分専用チャンネルの中で行います。" +
+            "下のボタンで作って、その中で `/analyze` に動画を" +
+            "添付してください（必須は動画だけ）。"),
+        inPrivate ? {} : { components: [actionRow(
+          button("panel:private", "🔒 プライベート解析チャンネルを作る"))] });
+    })();
   }
   if (id === "help:pro") return handlePro(env, interaction, true);
   if (id === "help:pb") return handlePb(env, interaction, true);

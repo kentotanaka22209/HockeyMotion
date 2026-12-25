@@ -23,11 +23,14 @@ SHARE_CHANNEL_ID = "1585976716843814994"
 ADMIN_USER_ID = "963912153482543164"
 
 # --- Channel routing (command -> channel roles) ---
-# /analyze: form-inbox/home/private, /iq /match: match-iq/private,
-# /pb /leaderboard /mystats: growth-log/home/private, /admin: admin-panel.
+# /analyze: private/thread only (form-inbox/home are reception panels;
+# running it there is refused with a private-creation button so results
+# never spam shared channels), /iq /match: match-iq/private/thread,
+# /pb /leaderboard /mystats: growth-log/home/private/thread,
+# /admin: admin-panel.
 # Defaults are baked into worker/index.js; uncomment to override after
 # recreating channels. Private channels are detected via
-# PRIVATE_CATEGORY_ID / private-* name, threads inherit their parent.
+# PRIVATE_CATEGORY_ID / private-* name; threads are their own kind.
 # FORM_INBOX_CHANNEL_ID = "1585889365706547200"
 # MATCH_IQ_CHANNEL_ID = "1585889368088911916"
 # GROWTH_LOG_CHANNEL_ID = "1585889371859722421"
