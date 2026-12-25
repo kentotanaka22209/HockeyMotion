@@ -260,6 +260,30 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                 if lens[i]>1e-6:
                     b=a+(b-a)*(target/lens[i])
                     filled[i][child]=[float(b[0]),float(b[1]),filled[i][child][2]]
+    # Torso-width consistency: shoulder width and hip width are
+    # rigid; a frame where either deviates >45% from its median is
+    # a left/right swap or occlusion snap. Pull both points toward
+    # their midpoint to the boundary, preserving centre/orientation.
+    for left, right in (("l_shoulder", "r_shoulder"), ("l_hip", "r_hip")):
+        if left not in pose_keys or right not in pose_keys or n < 5:
+            continue
+        widths = []
+        for i in range(n):
+            a = np.array(filled[i][left][:2]); b = np.array(filled[i][right][:2])
+            widths.append(float(np.linalg.norm(b - a)))
+        med = float(np.median(widths))
+        if med <= 1.0:
+            continue
+        for i in range(n):
+            if widths[i] > 1.45 * med or widths[i] < 0.55 * med:
+                a = np.array(filled[i][left][:2]); b = np.array(filled[i][right][:2])
+                mid = 0.5 * (a + b)
+                target = min(max(widths[i], 0.55 * med), 1.45 * med)
+                if widths[i] > 1e-6:
+                    scale = target / widths[i]
+                    a = mid + (a - mid) * scale; b = mid + (b - mid) * scale
+                    filled[i][left] = [float(a[0]), float(a[1]), filled[i][left][2]]
+                    filled[i][right] = [float(b[0]), float(b[1]), filled[i][right][2]]
     # Velocity clamp: a landmark cannot teleport faster than a
     # body-scaled step per frame. Sustained fast motion (wrist in a
     # shot) gets a generous cap; torso keys are slow by anatomy.
