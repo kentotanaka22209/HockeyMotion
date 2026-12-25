@@ -173,8 +173,10 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                       f"{overall}/100",
              "description": cues[:4000],
              "color": COLOR_GREEN if is_pb else (COLOR_AMBER if warns else COLOR_BLUE)}
-    entry = hist.make_entry(result["doc"])
+    entry = hist.make_entry(result["doc"], user_id=getattr(args, "user_id", "") or None)
     ref = f"{entry['id']}:{result['technique']}:{overall}"
+    if getattr(args, "user_id", ""):
+        ref += f":{args.user_id}"  # owner check in Worker
     components = [{"type": 1, "components": [
         {"type": 2, "style": 1, "label": "📩 DMに送る",
          "custom_id": f"result:dm:{ref}"},
@@ -240,6 +242,7 @@ def parse_args(argv=None):
     p.add_argument("--focus", default=env("JOB_FOCUS", ""))
     p.add_argument("--channel-id", default=env("JOB_CHANNEL_ID", ""))
     p.add_argument("--guild-id", default=env("JOB_GUILD_ID", ""))
+    p.add_argument("--user-id", default=env("JOB_USER_ID", ""))
     p.add_argument("--application-id", default=env("JOB_APPLICATION_ID", ""))
     p.add_argument("--interaction-token", default=env("JOB_INTERACTION_TOKEN", ""))
     p.add_argument("--out-dir", default=env("JOB_OUT_DIR", ""))
@@ -252,20 +255,28 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     out = Path(args.out_dir) if args.out_dir else Path(tempfile.mkdtemp(prefix="hm-out-"))
     out.mkdir(parents=True, exist_ok=True)
+    if not args.dry_run:
+        edit_original(args.application_id, args.interaction_token,
+                      "📥 受付しました。ジョブを開始します…")
+        edit_original(args.application_id, args.interaction_token,
+                      "🔍 解析中です（数十秒〜数分）…" if args.command == "analyze"
+                      else "🔍 処理中です…")
     try:
         with tempfile.TemporaryDirectory(prefix="hm-job-") as td:
             result = JOBS[args.command](args, Path(td), out)
     except Exception as exc:
         print(f"job failed: {exc}", file=sys.stderr)
-        if not args.dry_run and args.channel_id:
-            try:
-                post_message(args.channel_id, "", embeds=[{
-                    "title": "❌ 解析に失敗しました", "description": str(exc)[:1000],
-                    "color": COLOR_RED}])
-            except Exception as post_exc:
-                print(f"error post failed: {post_exc}", file=sys.stderr)
+        if not args.dry_run:
+            if args.channel_id:
+                try:
+                    post_message(args.channel_id, "", embeds=[{
+                        "title": "❌ 解析に失敗しました",
+                        "description": str(exc)[:1000], "color": COLOR_RED}])
+                except Exception as post_exc:
+                    print(f"error post failed: {post_exc}", file=sys.stderr)
             edit_original(args.application_id, args.interaction_token,
-                          "解析に失敗しました。詳細はスレッド/チャンネルを確認してください。")
+                          f"❌ 失敗しました: {str(exc)[:300]}")
+            Path(os.environ.get("HM_NOTIFIED_FILE", "/tmp/hm_notified")).write_text("1")
         return 1
     summary = {"command": args.command, "out_dir": str(out),
                "files": [str(f) for f in result["files"]],
@@ -280,6 +291,8 @@ def main(argv=None) -> int:
     if not args.channel_id:
         print("channel_id がないため投稿できません", file=sys.stderr)
         return 1
+    edit_original(args.application_id, args.interaction_token,
+                  "📤 解析完了。結果を投稿中です…")
     thread_id = create_thread(args.channel_id, result["thread_name"])
     if result["files"]:
         sent = post_message(thread_id, result["text"], result["files"],
@@ -303,6 +316,10 @@ def main(argv=None) -> int:
                                 f"{entry['overall']}点"
                                 + (f"\n{entry['message_url']}" if entry["message_url"] else "")),
                 "color": COLOR_GREEN}])
+    link = (f"https://discord.com/channels/{args.guild_id}/{thread_id}"
+            if args.guild_id else f"<#{thread_id}>")
+    edit_original(args.application_id, args.interaction_token,
+                  f"✅ 完了しました: {link}")
     print(json.dumps(summary, ensure_ascii=False))
     return 0
 

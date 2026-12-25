@@ -76,9 +76,12 @@ def normalize_video(src: Path, dst: Path, start: float = 0.0,
     dur = max_sec
     if end is not None and end > start:
         dur = min(max_sec, end - start)
+    # ffmpeg autorotate (default on) applies phone rotation metadata
+    # during transcode; output is upright 720p/30fps, rotate tag cleared.
     cmd = [B.find_ffmpeg(), "-y", "-ss", f"{max(0.0, start):.2f}", "-i", str(src),
            "-t", f"{dur:.2f}",
-           "-vf", "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30",
+           "-vf", "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,fps=30",
+           "-metadata:s:v", "rotate=0",
            "-c:v", "libx264", "-preset", "fast", "-crf", "23",
            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(dst)]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -155,6 +158,27 @@ def extract_poses_focus(video_path: Path, focus: str = "center"):
     if detected < 4:
         raise ValueError(f"選手を検出できませんでした（検出 {detected}/{len(raw)} フレーム）。"
                          "全身が映るクリップか focus 指定を試してください。")
+    # Low-confidence landmarks (visibility<0.5) are treated as missing
+    # per-key and linearly interpolated between confident frames.
+    for key in B.POSE_KEYS:
+        good = [i for i, p in enumerate(raw)
+                if p is not None and p[key][2] >= 0.5]
+        if not good:
+            continue
+        for i, p in enumerate(raw):
+            if p is None or p[key][2] >= 0.5:
+                continue
+            pi = max([v for v in good if v < i], default=None)
+            ni = min([v for v in good if v > i], default=None)
+            if pi is None:
+                p[key] = [raw[ni][key][0], raw[ni][key][1], p[key][2]]
+            elif ni is None:
+                p[key] = [raw[pi][key][0], raw[pi][key][1], p[key][2]]
+            else:
+                a = (i - pi) / (ni - pi)
+                p[key] = [raw[pi][key][0] * (1 - a) + raw[ni][key][0] * a,
+                          raw[pi][key][1] * (1 - a) + raw[ni][key][1] * a,
+                          p[key][2]]
     # interpolate missing + EMA smooth (same approach as build_pro_library)
     valid = [i for i, p in enumerate(raw) if p is not None]
     filled = []
@@ -197,7 +221,15 @@ def extract_poses_focus(video_path: Path, focus: str = "center"):
                 kv = (raw_k3[pi][0] * (1 - a) + raw_k3[ni][0] * a,
                       raw_k3[pi][1] * (1 - a) + raw_k3[ni][1] * a)
         knees.append(kv)
-    return smoothed, knees, frames_bgr, w, h, fps, detected
+    # EMA-smooth 3D knee angles (alpha 0.45, same as pose smoothing)
+    ema = None; knees_smooth = []
+    for kv in knees:
+        if kv is None:
+            knees_smooth.append(None); continue
+        ema = kv if ema is None else (
+            ema[0] * 0.55 + kv[0] * 0.45, ema[1] * 0.55 + kv[1] * 0.45)
+        knees_smooth.append(ema)
+    return smoothed, knees_smooth, frames_bgr, w, h, fps, detected
 
 
 def classify(poses, tracks, w, h, fps, candidates=None) -> str:

@@ -195,6 +195,7 @@ def main() -> int:
     except Exception as exc:
         print(f"share job failed: {exc}", file=sys.stderr)
         edit_original(app_id, token, f"❌ コピーに失敗しました: {str(exc)[:500]}")
+        Path(os.environ.get("HM_NOTIFIED_FILE", "/tmp/hm_notified")).write_text("1")
         return 1
 
 

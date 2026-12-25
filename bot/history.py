@@ -37,7 +37,8 @@ def save(entries: List[Dict], path: Path = DEFAULT_PATH) -> Path:
     return path
 
 
-def make_entry(doc: Dict, message_url: Optional[str] = None) -> Dict:
+def make_entry(doc: Dict, message_url: Optional[str] = None,
+               user_id: Optional[str] = None) -> Dict:
     return {
         "id": uuid.uuid4().hex[:12],
         "genre": doc["meta"].get("genre", "auto"),
@@ -49,6 +50,7 @@ def make_entry(doc: Dict, message_url: Optional[str] = None) -> Dict:
                     ("look_up_ratio", "avg_knee_angle", "dribble_hz",
                      "weight_transfer_vel", "quick_release_ms")},
         "message_url": message_url,
+        "user_id": user_id or None,
     }
 
 
