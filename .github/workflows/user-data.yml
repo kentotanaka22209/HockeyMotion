@@ -1,0 +1,84 @@
+name: Discord User Data
+
+# Lightweight job: dispatched by the Worker from the /mystats buttons
+# (leaderboard opt-out toggle / delete-my-data). Updates bot/data/*
+# and commits it back. HM_SKIP_MERGE stops commit_back.sh from
+# union-merging deleted entries back from origin/main.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "set_leaderboard / delete_my_data"
+        required: true
+        type: string
+      user_id:
+        description: "Requesting Discord user ID"
+        required: true
+        type: string
+      leaderboard_opt_out:
+        description: "true = hide from leaderboard"
+        required: false
+        type: string
+        default: ""
+      channel_id:
+        description: "Discord channel ID (token-expiry fallback)"
+        required: false
+        type: string
+        default: ""
+      application_id:
+        description: "Discord application ID"
+        required: false
+        type: string
+        default: ""
+      interaction_token:
+        description: "Discord interaction token (15 min validity)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write  # bot/data/* commit-back
+
+# Serialize with analyze/admin/weekly/quiz so data writes never race.
+concurrency:
+  group: discord-data-write
+  cancel-in-progress: false
+
+jobs:
+  user-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Mask sensitive inputs in logs
+        env:
+          MASK_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
+        run: |
+          if [ -n "$MASK_INTERACTION_TOKEN" ]; then
+            echo "::add-mask::$MASK_INTERACTION_TOKEN"
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install requests (interaction notify fallback)
+        run: pip install -q "requests>=2.31"
+
+      - name: Apply user data change
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          JOB_ACTION: ${{ inputs.action }}
+          JOB_USER_ID: ${{ inputs.user_id }}
+          JOB_LEADERBOARD_OPT_OUT: ${{ inputs.leaderboard_opt_out }}
+          JOB_CHANNEL_ID: ${{ inputs.channel_id }}
+          JOB_APPLICATION_ID: ${{ inputs.application_id }}
+          JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
+        run: python bot/user_data_job.py
+
+      - name: Commit data files (rebase retry, no union merge)
+        env:
+          HM_SKIP_MERGE: "1"
+        run: 'bash bot/commit_back.sh "chore(bot): user data update [skip ci]" bot/data/user_settings.json bot/data/history.json bot/data/quiz_scores.json bot/data/failed_jobs.json'
