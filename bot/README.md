@@ -7,7 +7,7 @@
 
 | コマンド | 内容 |
 |---|---|
-| `/analyze video [drill] [pro_mode] [pro_template] [pro_video] [start] [end] [focus] [hand]` | フォーム解析。drill省略時はパネル選択→チャンネル既定→自動分類。比較対象は pro_mode で自動/テンプレート/自前プロ動画 |
+| `/analyze video [drill] [pro_mode] [pro_template] [pro_video] [start] [end] [focus] [hand]` | フォーム解析（**プライベート/スレッド内のみ**、必須はvideoだけ他は全部任意）。drill省略時はプライベート内セレクト選択→チャンネル既定→自動分類。比較対象は pro_mode で自動/お手本リスト/自分の動画 |
 | `/iq youtube_url [start] [end]` | プロの試合動画をGeminiで戦術解説（要GEMINI_API_KEY） |
 | `/match video` | 自分の試合切り抜きをGeminiで判断分析（要GEMINI_API_KEY、60秒以内推奨） |
 | `/help` | 使い方Embed＋ボタン（プライベート作成/プロ一覧/自己ベスト/クイズ）、自分だけ表示 |
@@ -154,7 +154,7 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
 
 ## ボタンUI・プライベート・共有・管理者（2026-12-25 大改修）
 
-- **解析パネル**: `bot/post_panels.py` で各チャンネルにボタン付きパネルを投稿。
+- **解析パネル**: `bot/post_panels.py --kind <home|form_inbox|match_iq|growth_log|admin> <channel_id>` でチャンネル別パネルを投稿。受付（home/form_inbox）はプライベート作成ボタンのみでジャンルセレクトは置かない（セレクトはプライベート内案内にある）。
   「🔒 プライベート解析チャンネルを作る」で本人だけ見えるチャンネルを作成
   （`PRIVATE_CATEGORY_ID` 配下、@everyone拒否・本人とBotのみ許可、
   topicに `owner:<user_id>`）。中には案内と「🗑️ このチャンネルを削除」ボタン
@@ -237,10 +237,11 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
 - **全体共有の確認**: 共有ボタン→ephemeral確認（共有する/やめる）→実体コピー。
 - **token失効フォールバック**: 完了編集が401/404ならBot tokenでチャンネルへ
   直接投稿（`bot/interaction_notify.py`、run_job/share/admin共通）。
-- **ジャンル選択セレクト**: パネルとプライベートチャンネル案内にString Select。
+- **ジャンル選択セレクト**: プライベートチャンネル案内のみにString Select（共有チャンネルのパネルには置かない）。
   選択はWorkerメモリに15分保持され、次の `/analyze` で drill 省略時に
   自動適用される（1回で消費、drill明示が優先、次にチャンネル既定
   `CHANNEL_GENRE_MAP`、最後に自動分類）。選んだら動画添付だけ。
+  旧パネルのセレクトを共有チャンネルで押した場合は、プライベート作成ボタン付きで誘導する。
 - **CIスモークテスト**: `.github/workflows/test.yml`（push/PR時）。
   `node --test bot/tests/worker.test.mjs`（署名・ボタン・所有者検証のモック）と
   `python -m unittest discover -s bot/tests`（ゲート・Embed・フォールバック等、
@@ -348,3 +349,17 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
   フォールバックし、結果に注記する。結果画面のセレクト/ボタンからも
   同じ動画で比較対象だけ変えて再解析できる（自前プロは添付が要るため
   `/analyze` への案内）。**コマンド再登録とパネル再投稿が必要**。
+
+## UX改善2（2026-12-25深夜）
+
+- **受付チャンネルのスパム防止**: 🎯-form-inbox / 📌-はじめに は受付専用。
+  `/analyze` はプライベートチャンネル/スレッド内のみ実行でき、共有チャンネルで
+  実行するとephemeralで「🔒 プライベート解析チャンネルを作る」ボタン付き案内を返す
+  （管理者はロックアウト防止のため従来通り対象外）。ジャンルセレクトは
+  プライベート内案内へ移し、受付パネルはボタン中心にした。
+- **初見向け文言**: `/analyze` の説明・オプション説明を【必須】/【任意】明記に平易化し、
+  `/help` を3ステップ（①専用チャンネルを作る ②動画添付だけ ③数分待つ）＋
+  任意項目の説明に書き直した。**コマンド再登録が必要**。
+- **チャンネル別パネル**: `bot/post_panels.py --kind home|form_inbox|match_iq|growth_log|admin`
+  で各チャンネル専用の案内パネルを投稿できる。**パネル再投稿が必要**
+  （旧パネルは削除してから新パネルを投稿する）。

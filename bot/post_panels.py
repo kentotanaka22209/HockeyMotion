@@ -1,75 +1,152 @@
-"""Post button panels to channels (REST API, one-shot).
+"""Post per-channel guidance panels to Discord (REST API, one-shot).
 
 Usage:
-  DISCORD_TOKEN=... python post_panels.py <channel_id> [channel_id...]
-  PANEL_CHANNEL_IDS=111,222 DISCORD_TOKEN=... python post_panels.py
+  DISCORD_TOKEN=... python post_panels.py --kind form_inbox <channel_id>
+  DISCORD_TOKEN=... python post_panels.py --kind home <channel_id>
+  PANEL_KIND=match_iq PANEL_CHANNEL_IDS=111 DISCORD_TOKEN=... \
+      python post_panels.py
 
-Panel: explanation embed + [🔒 プライベート解析チャンネルを作る] button.
-The button is handled by worker/index.js (needs Worker Secret DISCORD_TOKEN
-and var PRIVATE_CATEGORY_ID).
+Kinds: home / form_inbox / match_iq / growth_log / admin
+(default: form_inbox, for backward compatibility).
+
+Channel layout: form-inbox and home are reception only -- the panel
+there is just the "create a private channel" button, with no genre
+select, so nobody runs /analyze in the shared channel and spams it
+with results. The genre select lives inside the private channel
+(worker/index.js createPrivateChannel). Buttons are handled by
+worker/index.js (needs Worker Secret DISCORD_TOKEN and var
+PRIVATE_CATEGORY_ID).
 """
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 
 import requests
 
 API = "https://discord.com/api/v10"
-PANEL = {
-    "embeds": [{
-        "title": "🏒 HockeyMotion 解析パネル",
-        "description": (
-            "動画を解析して骨格・スコア・プロ比較・改善キューを返します。\n\n"
-            "🔒 **プライベート解析チャンネル**を作ると、自分だけ見える場所で"
-            "`/analyze` が使えます（終わったら削除ボタンで消せます）。\n"
-            "下のセレクトでジャンルを選んでおけば（15分保持）、"
-            "`/analyze` は動画を添付するだけでOKです。\n"
-            "比較対象は `/analyze` の pro_mode で自動／テンプレート／"
-            "自前プロ動画から選べ、結果画面でも変更できます。\n"
-            "結果は「📩 DMに送る」「🌐 全体に共有」ボタンで送れます。"),
-        "color": 0x38BDF8,
-    }],
-    "components": [
-        {"type": 1, "components": [{
-            "type": 3, "custom_id": "panel:genre",
-            "placeholder": "ジャンルを選ぶ（選んだら/analyzeで動画添付だけ）",
-            "options": [
-                {"label": "⛸️ スケート", "value": "skate"},
-                {"label": "🏒 ハンドリング", "value": "handling"},
-                {"label": "⛸️🏒 スケート+ハンドリング", "value": "skate_handling"},
-                {"label": "🥅 シュート", "value": "shooting"},
-                {"label": "🎯 パス", "value": "passing"},
-                {"label": "🤖 自動判定", "value": "auto"},
-            ]}]},
-        {"type": 1, "components": [
-            {"type": 2, "style": 1,
-             "label": "🔒 プライベート解析チャンネルを作る",
-             "custom_id": "panel:private"},
-        ]},
-    ],
+COLOR = 0x38BDF8
+
+
+def _button(custom_id: str, label: str, style: int = 1) -> dict:
+    return {"type": 2, "style": style, "label": label,
+            "custom_id": custom_id}
+
+
+def _panel(title: str, description: str, components=None) -> dict:
+    panel = {"embeds": [{"title": title, "description": description,
+                         "color": COLOR}]}
+    if components:
+        panel["components"] = [{"type": 1, "components": components}]
+    return panel
+
+
+_PRIVATE_BUTTON = _button("panel:private",
+                          "🔒 プライベート解析チャンネルを作る")
+
+PANELS = {
+    "home": _panel(
+        "📌 はじめに — HockeyMotion の使い方",
+        "ホッケーの動画を解析して、骨格動画・100点スコア・"
+        "プロとの比較・「今週直す1点」を返すBotです。\n\n"
+        "**手順は3ステップだけ**\n"
+        "① 下のボタンで🔒自分専用チャンネルを作る"
+        "（結果は自分にしか見えません）\n"
+        "② その中で `/analyze` と打って、動画を添付する"
+        "（**必須は動画だけ**、他は全部任意）\n"
+        "③ 数分待つと結果がスレッドに届きます\n\n"
+        "ここ（📌-はじめに）と🎯-form-inbox は受付専用です。"
+        "解析は専用チャンネルの中で行うので、"
+        "共有チャンネルが結果で埋まることはありません。\n"
+        "詳しくは `/help`、成績は `/mystats`、"
+        "お手本は `/pro`、クイズは `/quiz`。",
+        [_PRIVATE_BUTTON,
+         _button("help:quiz", "🧠 クイズ", 2)]),
+    "form_inbox": _panel(
+        "🎯 解析受付 — まず自分専用チャンネルを作ろう",
+        "ここは受付専用チャンネルです。"
+        "ここで `/analyze` を実行しても解析は始まりません"
+        "（結果でチャンネルが埋まらないため）。\n\n"
+        "**手順は3ステップだけ**\n"
+        "① 下のボタンで🔒自分専用チャンネルを作る\n"
+        "② その中でジャンルを選んで（任意）、"
+        "`/analyze` に動画を添付する（**必須は動画だけ**）\n"
+        "③ 数分待つと、骨格動画・スコア・プロ比較・"
+        "「今週直す1点」が届きます\n\n"
+        "結果は「📩 DMに送る」「🌐 全体に共有」ボタンで"
+        "送ることもできます。使い方は `/help`。",
+        [_PRIVATE_BUTTON]),
+    "match_iq": _panel(
+        "🧠 IQ・試合 — プロ解説と試合分析",
+        "試合の判断力を鍛えるチャンネルです。\n\n"
+        "・`/iq` — プロの試合動画（YouTube URL）を貼ると、"
+        "注目ポイントと次の練習で試す意識を解説します\n"
+        "・`/match` — 自分の試合クリップ（60秒以内推奨）を"
+        "添付すると、戦術・判断を分析します\n"
+        "・`/quiz` — 戦術IQクイズ（4択・解説付き、どこでも可）\n\n"
+        "フォーム解析は🎯-form-inbox のボタンから"
+        "自分専用チャンネルを作って、その中で `/analyze`。",
+        [_button("help:quiz", "🧠 クイズに挑戦", 2),
+         _button("help:pro", "🎬 プロお手本", 2)]),
+    "growth_log": _panel(
+        "📈 記録・共有 — 成績とランキング",
+        "上達の記録を見るチャンネルです"
+        "（表示は自分だけに見えるものが中心です）。\n\n"
+        "・`/mystats` — 自分の解析数・種目別ベスト・直近の推移"
+        "（ランキング掲載ON/OFF、記録の全削除もここから）\n"
+        "・`/pb` — 自分の自己ベストTOP5\n"
+        "・`/leaderboard` — 全員の種目別ベストTOP5\n\n"
+        "毎週日曜21時ごろ、週間サマリー（推移グラフ・"
+        "自己ベスト更新）がここに投稿されます。\n"
+        "🌐-みんなの共有 には、結果画面の「全体に共有」ボタンで"
+        "共有された解析が集まります。",
+        [_button("help:pb", "🏆 自己ベスト", 2)]),
+    "admin": _panel(
+        "🛠️ 管理者パネル",
+        "管理者専用チャンネルです。\n\n"
+        "・`/admin` — プロお手本動画の一覧／追加／編集／削除、"
+        "利用統計、メンテナンスモードの状態確認\n"
+        "・メンテナンス開始／解除は Cloudflare Worker の変数 "
+        "`MAINTENANCE_MESSAGE` で切り替え（設定すると新規解析を"
+        "止め、管理者だけ通ります）\n"
+        "・☁️-colab-queue は密集した試合映像など、"
+        "Colabで精密解析する動画の置き場です。\n\n"
+        "通常の解析は🎯-form-inbox から自分専用チャンネルを"
+        "作って、その中で `/analyze`。"),
 }
+
+# Backward compatibility: the old single panel was the form-inbox one.
+PANEL = PANELS["form_inbox"]
 
 
 def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kind", default=os.environ.get("PANEL_KIND",
+                                                         "form_inbox"),
+                        choices=sorted(PANELS),
+                        help="どのチャンネル用のパネルか（既定 form_inbox）")
+    parser.add_argument("channel_ids", nargs="*",
+                        help="投稿先チャンネルID（複数可）")
+    args = parser.parse_args(argv)
     token = os.environ.get("DISCORD_TOKEN", "").strip()
     if not token:
         print("DISCORD_TOKEN が必要です", file=sys.stderr)
         return 1
     if not token.lower().startswith("bot "):
         token = f"Bot {token}"
-    ids = list(argv if argv is not None else sys.argv[1:])
-    if not ids:
-        ids = [x.strip() for x in os.environ.get("PANEL_CHANNEL_IDS", "").split(",")
-               if x.strip()]
+    ids = args.channel_ids or [
+        x.strip() for x in os.environ.get("PANEL_CHANNEL_IDS", "").split(",")
+        if x.strip()]
     if not ids:
         print("チャンネルIDを引数か PANEL_CHANNEL_IDS で指定してください",
               file=sys.stderr)
         return 1
+    panel = PANELS[args.kind]
     for cid in ids:
-        resp = requests.post(f"{API}/channels/{cid}/messages", json=PANEL,
+        resp = requests.post(f"{API}/channels/{cid}/messages", json=panel,
                              headers={"Authorization": token}, timeout=30)
-        print(f"POST panel -> {cid}: {resp.status_code}")
+        print(f"POST panel[{args.kind}] -> {cid}: {resp.status_code}")
         if not resp.ok:
             print(resp.text[:300], file=sys.stderr)
             return 1
