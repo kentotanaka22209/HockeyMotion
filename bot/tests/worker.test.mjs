@@ -1027,3 +1027,28 @@ test("milestone next thresholds", () => {
   assert.match(text,/ベストあと\*\*3点\*\*で80点台/);
   assert.match(__test.milestoneLines([]).join("\n"),/最初の1本/);
 });
+
+test("calendar 28-day heatmap counts JST days", () => {
+  const now=new Date("2026-12-26T03:00:00Z"); // JST 12-26 noon
+  const rows=[
+    {overall:80,ts:"2026-12-26T01:00:00Z"},
+    {overall:90,ts:"2026-12-26T02:00:00Z"},
+    {overall:70,ts:"2026-11-01T00:00:00Z"}]; // outside 28d
+  const text=__test.calendarLines(rows,now).join("\n");
+  assert.match(text,/28日で \*\*2本\*\* \/ 活動\*\*1日\*\*/);
+  assert.match(text,/ベスト\*\*90点\*\*/);
+  assert.ok(text.includes("🟦")); // 2 on same day
+  assert.match(__test.calendarLines([],now).join("\n"),/まだありません/);
+});
+
+test("export CSV sanitizes tags and caps rows", () => {
+  const rows=Array.from({length:35},(_,i)=>({overall:60+i%30,
+    ts:`2026-12-${String(1+i%26).padStart(2,"0")}T00:00:00Z`,
+    technique:"crossover",weak_axis:"vision",
+    tags:["@everyone","a,b\nc"]}));
+  const text=__test.exportLines(rows).join("\n");
+  assert.ok(!text.includes("@everyone"));
+  assert.equal(text.split("\n").filter(l=>l.startsWith("2026-")).length,30);
+  assert.match(text,/date,technique,overall/);
+  assert.match(__test.exportLines([]).join("\n"),/まだありません/);
+});

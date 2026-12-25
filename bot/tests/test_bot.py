@@ -1006,6 +1006,14 @@ class DownloadCapTest(unittest.TestCase):
         self.assertNotIn("ghp_", out)
         self.assertNotIn("abcdefghijklmnopqrstuvwxyz", out)
 
+    def test_redact_google_key_and_key_param(self):
+        import security
+        out = security.redact(
+            "key AIza" + "B" * 35 + " api_key=secret123&x=1 token=abc")
+        self.assertNotIn("AIza", out)
+        self.assertNotIn("secret123", out)
+        self.assertNotIn("token=abc", out)
+
 
 class ReliabilityGradeTest(unittest.TestCase):
     def test_grades(self):
@@ -1257,6 +1265,14 @@ class SpikeRejectionTest(unittest.TestCase):
         raw[15]["l_wrist"]=[135.0,200.0,0.95]
         out=accuracy.refine_poses(raw,keys,30)
         self.assertLess(abs(out[15]["l_wrist"][0]-115),8)
+    def test_two_frame_plateau_spike_removed(self):
+        import accuracy
+        raw=[{"l_wrist":[100.0+i,200.0,0.95]} for i in range(40)]
+        raw[20]={"l_wrist":[400.0,200.0,0.95]}
+        raw[21]={"l_wrist":[400.0,200.0,0.95]}
+        out=accuracy.refine_poses(raw,["l_wrist"],30)
+        self.assertLess(abs(out[20]["l_wrist"][0]-120),25)
+        self.assertLess(abs(out[21]["l_wrist"][0]-121),25)
     def test_fast_real_motion_kept(self):
         import accuracy
         raw=[{"l_wrist":[100.0+8*i,200.0,0.95]} for i in range(30)]
