@@ -968,6 +968,27 @@ class ProSelectionUxTest(unittest.TestCase):
             for o in cmd.get("options", []):
                 self.assertLessEqual(len(o["description"]), 100)
 
+    def test_no_subcommand_options_mixed_into_analyze(self):
+        # Regression: grade/records/improve (type 1 = subcommand) were
+        # accidentally nested in /analyze options, making Discord reject
+        # command registration with 400 (subcommands cannot be mixed with
+        # regular options). They must exist only as top-level commands.
+        import register_commands
+        analyze = next(c for c in register_commands.COMMANDS
+                       if c["name"] == "analyze")
+        opt_names = [o["name"] for o in analyze["options"]]
+        for name in ("grade", "records", "improve"):
+            self.assertNotIn(name, opt_names)
+        # No command may mix subcommand (type 1) options with others.
+        for cmd in register_commands.COMMANDS:
+            types = [o["type"] for o in cmd.get("options", [])]
+            if 1 in types:
+                self.assertTrue(all(t == 1 for t in types), cmd["name"])
+        # grade/records/improve are registered as independent commands.
+        top = [c["name"] for c in register_commands.COMMANDS]
+        for name in ("grade", "records", "improve"):
+            self.assertEqual(top.count(name), 1, name)
+
 
 class DownloadCapTest(unittest.TestCase):
     def _fake_resp(self, chunks, headers=None):
@@ -1456,3 +1477,24 @@ class RedactMoreTest(unittest.TestCase):
         import security
         out=security.redact("webhooks/123456/abcDEF123 password=hunter2 Authorization: Bot xyz")
         self.assertNotIn("abcDEF123",out); self.assertNotIn("hunter2",out); self.assertNotIn("xyz",out)
+
+class RedactMore2Test(unittest.TestCase):
+    def test_gitlab_npm_pypi_dsn(self):
+        import security
+        out=security.redact("glpat-"+"a"*25+" npm_"+"b"*36+" pypi-"+"c"*25+" postgres://u:p@host/db")
+        for leak in ("glpat-","npm_","pypi-","u:p@host"):
+            self.assertNotIn(leak,out)
+
+class BoneLengthTest(unittest.TestCase):
+    def test_stretched_forearm_pulled_back(self):
+        import accuracy
+        raw=[]
+        for i in range(30):
+            x=200.0 if i==15 else 140.0
+            raw.append({"l_shoulder":[100.0,100.0,0.99],"l_elbow":[100.0,140.0,0.99],
+                        "l_wrist":[x,140.0,0.99]})
+        out=accuracy.refine_poses(raw,["l_shoulder","l_elbow","l_wrist"],30.0)
+        import math
+        d=math.hypot(out[15]["l_wrist"][0]-out[15]["l_elbow"][0],
+                     out[15]["l_wrist"][1]-out[15]["l_elbow"][1])
+        self.assertLess(d,75)  # median 40 -> cap 60 + smoothing slack

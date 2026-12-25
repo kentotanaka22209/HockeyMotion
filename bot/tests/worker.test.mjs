@@ -1108,3 +1108,27 @@ test("focus weakest axis frequency", () => {
   assert.match(text,/視野.*2本 \(67%\)/); assert.match(text,/最優先は\*\*視野\*\*/);
 });
 
+
+test("grade bands and next grade gap", () => {
+  const rows=[95,85,75,65,55].map(overall=>({overall}));
+  const text=__test.gradeLines(rows).join("\n");
+  assert.match(text,/S（90点〜） █ 1本/); assert.match(text,/S到達済み/);
+  assert.match(__test.gradeLines([{overall:87}]).join("\n"),/あと\*\*3点\*\*/);
+  assert.match(__test.gradeLines([]).join("\n"),/まだありません/);
+});
+
+test("records per-axis best", () => {
+  const rows=[{overall:80,technique:"crossover",ts:"2026-12-25T01:00:00Z",axes:{stance:90,vision:60}},
+              {overall:85,technique:"wrist_shot",ts:"2026-12-26T01:00:00Z",axes:{stance:70,vision:95}}];
+  const text=__test.recordLines(rows).join("\n");
+  assert.match(text,/姿勢・膝 \*\*90点\*\*/); assert.match(text,/視野 \*\*95点\*\*/);
+  assert.match(__test.recordLines([]).join("\n"),/まだありません/);
+});
+
+test("improve first5 vs last5", () => {
+  const rows=[...Array(5)].map((_,i)=>({overall:60,ts:`2026-12-0${i+1}T01:00:00Z`,axes:{stance:50,vision:80}}))
+    .concat([...Array(5)].map((_,i)=>({overall:80,ts:`2026-12-1${i}T01:00:00Z`,axes:{stance:90,vision:70}})));
+  const text=__test.improveLines(rows).join("\n");
+  assert.match(text,/\+20\.0点/); assert.match(text,/一番伸びたのは\*\*姿勢・膝\*\*/);
+  assert.match(__test.improveLines(rows.slice(0,3)).join("\n"),/6本以上/);
+});
