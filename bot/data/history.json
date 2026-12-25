@@ -1,0 +1,81 @@
+{
+ "entries": [
+  {
+   "id": "315d7dbd0938",
+   "genre": "auto",
+   "ts": "2026-12-25T11:16:53+00:00",
+   "technique": "forward_stride",
+   "overall": 90,
+   "axes": {
+    "stance": 81,
+    "rom_power": 95,
+    "vision": 100,
+    "tempo_release": 100,
+    "stability": 82
+   },
+   "summary": {
+    "look_up_ratio": 1.0,
+    "avg_knee_angle": 152.4,
+    "dribble_hz": 1.13,
+    "weight_transfer_vel": 4.296,
+    "quick_release_ms": 733.3
+   },
+   "message_url": "https://discord.com/channels/1585884257161711710/1585979647500230707/1585979652143583324"
+  },
+  {
+   "id": "78b20f1c60e6",
+   "genre": "handling",
+   "ts": "2026-12-25T11:34:15+00:00",
+   "technique": "stickhandling",
+   "overall": 98,
+   "axes": {
+    "stance": 100,
+    "rom_power": 100,
+    "vision": 97,
+    "tempo_release": 100,
+    "stability": 89
+   },
+   "summary": {
+    "look_up_ratio": 0.967,
+    "avg_knee_angle": 133.9,
+    "dribble_hz": 4.7,
+    "weight_transfer_vel": 1.7,
+    "quick_release_ms": 133.3
+   },
+   "message_url": "https://discord.com/channels/1585884257161711710/1585984014580453416/1585984018879615006"
+  },
+  {
+   "id": "cddfc215d35b",
+   "genre": "auto",
+   "ts": "2026-12-25T12:30:28+00:00",
+   "technique": "stickhandling",
+   "overall": 95,
+   "axes": {
+    "stance": 77,
+    "rom_power": 100,
+    "vision": 100,
+    "tempo_release": 100,
+    "stability": 98
+   },
+   "summary": {
+    "look_up_ratio": 1.0,
+    "avg_knee_angle": 150.8,
+    "dribble_hz": 3.0,
+    "weight_transfer_vel": 1.161,
+    "quick_release_ms": 1333.3
+   },
+   "message_url": "https://discord.com/channels/1585884257161711710/1585998164073386106/1585998168510963763",
+   "user_id": "963912153482543164",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1585997875593355356/IMG_0222.mov?ex=6b2fb31f&is=6b2e619f&hm=82ab986dccff0b66cc4ded4046766bcacbfb34a6465cb1eb7845e219b755b123&",
+    "filename": "IMG_0222.mov",
+    "drill": "auto",
+    "focus": "center",
+    "start": "",
+    "end": "",
+    "mirror": false,
+    "hand": ""
+   }
+  }
+ ]
+}
