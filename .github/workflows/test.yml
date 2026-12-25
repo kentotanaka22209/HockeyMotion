@@ -8,12 +8,14 @@ on:
     paths:
       - "bot/**"
       - "worker/**"
-      - ".github/workflows/test.yml"
+      - "shared/**"
+      - ".github/workflows/**"
   pull_request:
     paths:
       - "bot/**"
       - "worker/**"
-      - ".github/workflows/test.yml"
+      - "shared/**"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 permissions:
@@ -40,7 +42,10 @@ jobs:
           python-version: "3.12"
 
       - name: Install light Python deps (no MediaPipe)
-        run: pip install "numpy>=1.26" "opencv-python-headless>=4.8" "requests>=2.31"
+        run: pip install "numpy>=1.26" "opencv-python-headless>=4.8" "requests>=2.31" "pyyaml>=6" "Pillow>=10"
 
       - name: Python unit tests
         run: python -m unittest discover -s bot/tests -v
+
+      - name: Workflow audit (timeouts/permissions/input injection)
+        run: python bot/tests/check_workflows.py
