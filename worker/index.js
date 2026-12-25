@@ -51,7 +51,7 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   skate_handling: ["stickhandling", "crossover", "forward_stride"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -159,6 +159,7 @@ async function dispatchWorkflow(env, interaction, overrides = {}) {
     end: opts.end != null ? String(opts.end) : "",
     focus: opts.focus ?? "",
     hand: opts.hand ?? "",
+    tags: String(opts.tags ?? "").slice(0, 120),
     channel_id: interaction.channel_id ?? "",
     guild_id: interaction.guild_id ?? "",
     application_id: interaction.application_id ?? "",
@@ -221,8 +222,14 @@ async function fetchRepoJson(env, path) {
 
 const NO_MENTIONS = { parse: [] };
 function embedReply(title, description, color = COLOR_BLUE, ephemeralFlag = false) {
+  // Discord caps embed description at 4096 / title at 256; truncate
+  // instead of failing the whole reply (long /pro lists etc).
+  description = String(description ?? "");
+  if (description.length > 4000)
+    description = description.slice(0, 3990) + "\n…（省略）";
   return jsonResponse({ type: 4, data: {
-    embeds: [{ title, description, color }], allowed_mentions: NO_MENTIONS,
+    embeds: [{ title: String(title).slice(0, 256), description, color }],
+    allowed_mentions: NO_MENTIONS,
     ...(ephemeralFlag ? { flags: EPHEMERAL } : {}) } });
 }
 
@@ -363,6 +370,7 @@ const COMMAND_CHANNELS = {
   leaderboard: ["growth_log", "home", "private", "thread"],
   mystats: ["growth_log", "home", "private", "thread"],
   compare: ["growth_log", "home", "private", "thread"],
+  find: ["growth_log", "home", "private", "thread"],
   admin: ["admin_panel"],
   // help / pro / quiz: ephemeral learning tools, allowed anywhere.
 };
@@ -709,6 +717,55 @@ async function handleCompare(env, interaction) {
     cur.overall >= prev.overall ? COLOR_GREEN : COLOR_AMBER, true);
 }
 
+
+// /find: search own history by tag / technique / genre / date /
+// reliability / weak axis. Own entries only (links stay private).
+function entryHaystack(e) {
+  const weak = e.axes ? Object.entries(e.axes)
+    .sort((a, b) => a[1] - b[1])[0]?.[0] : "";
+  return [e.technique, TECH_LABELS[e.technique], e.genre,
+    GENRE_LABELS[e.genre], e.reliability, String(e.ts ?? "").slice(0, 10),
+    weak, AXIS_LABELS[weak], ...(e.tags ?? [])]
+    .filter(Boolean).join(" ").toLowerCase();
+}
+async function handleFind(env, interaction) {
+  const { opts } = parseOptions(interaction);
+  let entries = [];
+  try { entries = (await fetchHistory(env)).entries ?? []; } catch {}
+  const q = String(opts.query ?? "").trim().toLowerCase()
+    .replace(/^#/, "").slice(0, 80);
+  const minScore = Number(opts.min_score ?? 0) || 0;
+  const rows = entries
+    .filter(e => e.user_id === userId(interaction))
+    .filter(e => e.overall >= minScore)
+    .filter(e => !q || q.split(/\s+/).every(w => entryHaystack(e).includes(w)))
+    .sort((a, b) => String(b.ts).localeCompare(String(a.ts)))
+    .slice(0, 10);
+  if (!rows.length)
+    return embedReply("🔎 検索結果", "該当する自分の記録がありません。`/analyze` の `tags` にタグを付けると次から探せます（例: 試合前）。", COLOR_AMBER, true);
+  const lines = rows.map(e => {
+    const tags = (e.tags ?? []).map(t => `#${t}`).join(" ");
+    const link = e.message_url ? ` [結果](${e.message_url})` : "";
+    return `- ${String(e.ts ?? "").slice(0, 10)} **${TECH_LABELS[e.technique] ?? e.technique}** ${e.overall}点 ${tags}${link}`;
+  });
+  return embedReply(`🔎 検索結果（${rows.length}件）`, lines.join("\n"), COLOR_BLUE, true);
+}
+
+
+const VOICE_GUIDE = [
+  "🎙️ **音声メモの残し方**（練習直後の気づきを30秒で）",
+  "① 🔒自分専用チャンネルを開く（結果スレッド内でもOK）",
+  "② スマホ: 入力欄の **+ → 音声メッセージ** を長押しして録音、離すと送信。PC: スマホで録って添付でもOK",
+  "③ 冒頭で日付と種目を言う（例:「12月26日、クロスオーバー、左足の蹴りが弱い」）",
+  "④ 解析結果への返信で送ると、動画と気づきがセットで残ります",
+  "",
+  "💡 話す内容の型: **良かった点1つ → 直したい点1つ → 次回やること1つ**",
+  "⚠️ 現在は録音を残すガイドのみ（自動文字起こしは未対応）。文字でも残したい時は同じ内容をテキストで1行添えてください。",
+].join("\n");
+function handleVoice() {
+  return embedReply("🎙️ 音声メモガイド", VOICE_GUIDE, COLOR_BLUE, true);
+}
+
 async function handlePro(env, interaction, ephemeralFlag = false) {
   const { opts } = parseOptions(interaction);
   const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
@@ -774,7 +831,7 @@ function handleHelp() {
         "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
         "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
         "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
-        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）",
+        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/voice` 音声メモ案内",
       ].join("\n\n") }],
     components: [
       { type: 1, components: [{
@@ -785,6 +842,7 @@ function handleHelp() {
           { label: "📈 記録・自己ベスト", value: "records" },
           { label: "🧠 IQ・クイズ・試合分析", value: "iq" },
           { label: "🌐 共有・プライバシー", value: "share" },
+          { label: "🎙️ 音声メモの残し方", value: "voice" },
         ] }] },
       actionRow(
       button("panel:private", "🔒 プライベート解析を作る"),
@@ -1482,6 +1540,7 @@ function handleComponent(env, interaction, ctx) {
       analyze: "🎯 **動画解析**\n①🔒専用チャンネルを作る ②その中で `/analyze` に動画添付（必須は動画だけ） ③数分待つ。\nジャンル・比べる相手・利き手は任意。15秒程度・全身が大きく映る動画が精度◎。",
       records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分（📈-growth-log）。",
       iq: "🧠 **IQ・試合**\n`/quiz` 戦術4択（どこでも可）、`/iq` YouTubeプロ試合の解説、`/match` 自分の試合クリップ分析（🧠-match-iqか専用チャンネル）。",
+      voice: VOICE_GUIDE,
       share: "🌐 **共有**\n解析結果は専用チャンネル内だけ。結果下のボタンでDM送信・全体共有（確認ステップあり、実体コピーなので専用チャンネルを消しても残ります）。",
     };
     return ephemeral(texts[cat] ?? texts.analyze);
@@ -1682,7 +1741,7 @@ export default {
         user_id: userId(interaction) });
       const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard, compare: handleCompare,
+               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice,
              }[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
@@ -1736,7 +1795,7 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
-  handleLeaderboard, handleCompare, compareLines, handlePro, dispatchRetry, dispatchUserData,
+  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
