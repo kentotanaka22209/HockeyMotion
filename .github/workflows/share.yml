@@ -52,7 +52,7 @@ permissions:
 jobs:
   share:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
@@ -80,3 +80,13 @@ jobs:
           JOB_APPLICATION_ID: ${{ inputs.application_id }}
           JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
         run: python bot/share_job.py
+
+      - name: Notify failure to Discord
+        if: failure()
+        env:
+          DISCORD_TOKEN: ${ secrets.DISCORD_TOKEN }
+          JOB_LABEL: コピー共有
+          JOB_CHANNEL_ID: ${ inputs.source_channel_id }
+          JOB_APPLICATION_ID: ${ inputs.application_id }
+          JOB_INTERACTION_TOKEN: ${ inputs.interaction_token }
+        run: pip install -q "requests>=2.31" && python bot/notify_failure.py

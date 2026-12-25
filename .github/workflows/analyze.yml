@@ -51,6 +51,11 @@ on:
         required: false
         type: string
         default: ""
+      user_id:
+        description: "Requesting Discord user ID (result owner)"
+        required: false
+        type: string
+        default: ""
       guild_id:
         description: "Discord guild ID"
         required: false
@@ -78,7 +83,7 @@ concurrency:
 jobs:
   analyze:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -127,10 +132,21 @@ jobs:
           JOB_FOCUS: ${{ inputs.focus }}
           JOB_CHANNEL_ID: ${{ inputs.channel_id }}
           JOB_GUILD_ID: ${{ inputs.guild_id }}
+          JOB_USER_ID: ${{ inputs.user_id }}
           JOB_APPLICATION_ID: ${{ inputs.application_id }}
           JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
         run: python bot/run_job.py
 
+
+      - name: Notify failure to Discord
+        if: failure()
+        env:
+          DISCORD_TOKEN: ${ secrets.DISCORD_TOKEN }
+          JOB_LABEL: 解析
+          JOB_CHANNEL_ID: ${ inputs.channel_id }
+          JOB_APPLICATION_ID: ${ inputs.application_id }
+          JOB_INTERACTION_TOKEN: ${ inputs.interaction_token }
+        run: pip install -q "requests>=2.31" && python bot/notify_failure.py
 
       - name: Commit history.json (merge + rebase retry)
         if: always()

@@ -59,7 +59,7 @@ concurrency:
 jobs:
   admin:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
@@ -84,3 +84,13 @@ jobs:
 
       - name: Commit manifest.json
         run: 'bash bot/commit_back.sh "feat(pro): admin ${{ inputs.action }} via Discord [skip ci]" shared/pro_library/manifest.json'
+
+      - name: Notify failure to Discord
+        if: failure()
+        env:
+          DISCORD_TOKEN: ${ secrets.DISCORD_TOKEN }
+          JOB_LABEL: 管理者操作
+          JOB_CHANNEL_ID: ${ inputs.application_id }
+          JOB_APPLICATION_ID: ${ inputs.application_id }
+          JOB_INTERACTION_TOKEN: ${ inputs.interaction_token }
+        run: pip install -q "requests>=2.31" && python bot/notify_failure.py
