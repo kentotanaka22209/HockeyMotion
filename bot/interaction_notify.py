@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import os
 import sys
+try:
+    import security as _sec
+except ImportError:  # pragma: no cover
+    _sec = None
 from typing import Optional
 
 import requests
@@ -33,7 +37,7 @@ def edit_original(application_id: str, interaction_token: str, content: str,
                 "/messages/@original",
                 json={"content": content[:2000]}, timeout=30)
         except Exception as exc:  # network error: try fallback below
-            print(f"edit @original error: {exc}", file=sys.stderr)
+            print(f"edit @original error: {_sec.redact(exc) if _sec else exc}", file=sys.stderr)
             resp = None
         if resp is not None and resp.ok:
             return True
@@ -54,5 +58,5 @@ def edit_original(application_id: str, interaction_token: str, content: str,
             print(f"fallback post failed {resp.status_code}: "
                   f"{resp.text[:200]}", file=sys.stderr)
         except Exception as exc:
-            print(f"fallback post error: {exc}", file=sys.stderr)
+            print(f"fallback post error: {_sec.redact(exc) if _sec else exc}", file=sys.stderr)
     return False

@@ -57,6 +57,8 @@ def fetch_message(channel_id: str, message_id: str) -> Dict:
 
 
 def download(url: str, dst: Path) -> Path:
+    import security
+    security.require_discord_cdn_url(url)
     with requests.get(url, stream=True, timeout=300) as resp:
         resp.raise_for_status()
         with open(dst, "wb") as fh:
@@ -192,7 +194,8 @@ def main() -> int:
                          ensure_ascii=False))
         return 0
     except Exception as exc:
-        print(f"share job failed: {exc}", file=sys.stderr)
+        import security as _sec
+        print(f"share job failed: {_sec.redact(exc)}", file=sys.stderr)
         edit_original(app_id, token, f"❌ コピーに失敗しました: {str(exc)[:500]}", src_channel)
         Path(os.environ.get("HM_NOTIFIED_FILE", "/tmp/hm_notified")).write_text("1")
         return 1

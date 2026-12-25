@@ -165,6 +165,8 @@ def low_detection_result(exc, filename: str) -> Dict:
 
 
 def download(url: str, dst: Path) -> Path:
+    import security
+    security.require_discord_cdn_url(url)  # SSRF guard: Discord CDN only
     with requests.get(url, stream=True, timeout=300) as resp:
         resp.raise_for_status()
         with open(dst, "wb") as fh:
@@ -195,6 +197,8 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
         src = download(args.video_url, work / safe_name(args.filename))
     else:
         raise ValueError("video_url / video_file がありません")
+    import security
+    security.check_duration(src)  # >60s rejected with guidance
     mirror = bool(getattr(args, "mirror", False))
     try:
         result = pipeline.analyze_video(
@@ -274,6 +278,8 @@ def job_iq(args, work: Path, out: Path) -> Dict:
     import gemini
     if not args.youtube_url:
         raise ValueError("youtube_url がありません")
+    import security
+    security.require_youtube_url(args.youtube_url)
     text = gemini.iq_youtube(args.youtube_url, _float_or_none(args.start),
                              _float_or_none(args.end))
     if text is None:
@@ -290,6 +296,8 @@ def job_match(args, work: Path, out: Path) -> Dict:
         src = download(args.video_url, work / safe_name(args.filename))
     else:
         raise ValueError("video_url / video_file がありません")
+    import security
+    security.check_duration(src)
     text = gemini.match_video(src)
     if text is None:
         text = "GEMINI_API_KEY が未設定です。GitHubのSecretsに登録してください（bot/README.md）。"
@@ -342,17 +350,18 @@ def main(argv=None) -> int:
         with tempfile.TemporaryDirectory(prefix="hm-job-") as td:
             result = JOBS[args.command](args, Path(td), out)
     except Exception as exc:
-        print(f"job failed: {exc}", file=sys.stderr)
+        import security as _sec
+        print(f"job failed: {_sec.redact(exc)}", file=sys.stderr)
         if not args.dry_run:
             if args.channel_id:
                 try:
                     post_message(args.channel_id, "", embeds=[{
                         "title": "❌ 解析に失敗しました",
-                        "description": str(exc)[:1000], "color": COLOR_RED}])
+                        "description": _sec.redact(exc)[:1000], "color": COLOR_RED}])
                 except Exception as post_exc:
-                    print(f"error post failed: {post_exc}", file=sys.stderr)
+                    print(f"error post failed: {_sec.redact(post_exc)}", file=sys.stderr)
             edit_original(args.application_id, args.interaction_token,
-                          f"❌ 失敗しました: {str(exc)[:300]}", args.channel_id)
+                          f"❌ 失敗しました: {_sec.redact(exc)[:300]}", args.channel_id)
             Path(os.environ.get("HM_NOTIFIED_FILE", "/tmp/hm_notified")).write_text("1")
         return 1
     summary = {"command": args.command, "out_dir": str(out),

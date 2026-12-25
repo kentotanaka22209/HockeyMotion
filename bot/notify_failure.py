@@ -11,6 +11,10 @@ import os
 from pathlib import Path
 
 import requests
+try:
+    import security as _sec
+except ImportError:  # pragma: no cover
+    _sec = None
 
 API = "https://discord.com/api/v10"
 COLOR_RED = 0xEF4444
@@ -35,14 +39,14 @@ def main() -> int:
                               "description": "GitHub Actionsの実行ログを確認してください。",
                               "color": COLOR_RED}]}, timeout=30)
         except Exception as exc:
-            print(f"channel notify failed: {exc}")
+            print(f"channel notify failed: {_sec.redact(exc) if _sec else exc}")
     if app_id and token:
         try:
             requests.patch(
                 f"{API}/webhooks/{app_id}/{token}/messages/@original",
                 json={"content": f"❌ {label}に失敗しました。"}, timeout=30)
         except Exception as exc:
-            print(f"edit @original failed: {exc}")
+            print(f"edit @original failed: {_sec.redact(exc) if _sec else exc}")
     return 0
 
 

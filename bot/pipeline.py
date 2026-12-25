@@ -92,6 +92,18 @@ def check_detection_rate(detected: int, total: int) -> float:
     return rate
 
 
+WARP_JUMP_RATIO = 0.25  # torso-center jump >25% of frame width = other person
+
+
+def is_warp(prev_center, center, width: float) -> bool:
+    """True when the tracked torso center teleports in one frame —
+    almost certainly the detector switched to a different person.
+    Such frames are dropped and interpolated instead of scored."""
+    if prev_center is None or center is None or not width:
+        return False
+    return abs(center[0] - prev_center[0]) > WARP_JUMP_RATIO * width
+
+
 def mirror_focus(focus: str) -> str:
     return {"left": "right", "right": "left"}.get(focus, focus)
 
@@ -180,6 +192,10 @@ def extract_poses_focus(video_path: Path, focus: str = "center"):
                                            np.array([wl[b].x, wl[b].y, wl[b].z]),
                                            np.array([wl[c].x, wl[c].y, wl[c].z]))
                             for a, b, c in ((23, 25, 27), (24, 26, 28)))
+            if best is not None and is_warp(prev_center, best_center, w):
+                # Detector switched person: drop frame (interpolated
+                # later), keep tracking the original center.
+                best = None; best_k3 = None
             if best is not None:
                 prev_center = best_center; detected += 1
             raw.append(best); raw_k3.append(best_k3); idx += 1
@@ -324,8 +340,19 @@ _FEATURE_KEYS = ["nose", "l_shoulder", "r_shoulder", "l_wrist", "r_wrist",
 
 
 def _features(doc: Dict) -> np.ndarray:
-    return np.array([[c for k in _FEATURE_KEYS for c in f["pose_norm"][k]]
-                     for f in doc["frames"]], dtype=np.float64)
+    """Pose features re-normalized per frame: hip-center origin,
+    torso-length scale. pose_norm is already torso-normalized by the
+    builder; re-normalizing here makes DTW robust to older docs and
+    to camera distance / body size differences vs the pro."""
+    rows = []
+    for f in doc["frames"]:
+        pn = f["pose_norm"]
+        hip = 0.5 * (np.array(pn["l_hip"]) + np.array(pn["r_hip"]))
+        sh = 0.5 * (np.array(pn["l_shoulder"]) + np.array(pn["r_shoulder"]))
+        torso = float(np.linalg.norm(sh - hip)) or 1.0
+        rows.append([c for k in _FEATURE_KEYS
+                     for c in (np.array(pn[k]) - hip) / torso])
+    return np.array(rows, dtype=np.float64)
 
 
 def dtw_align(mine: Dict, pro: Dict) -> Tuple[List[int], float]:

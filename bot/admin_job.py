@@ -17,6 +17,10 @@ from __future__ import annotations
 import json
 import os
 import sys
+try:
+    import security as _sec
+except ImportError:  # pragma: no cover
+    _sec = None
 import time
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -135,7 +139,7 @@ def main(env: Optional[Dict] = None) -> int:
     except Exception as exc:
         edit_original(app_id, token, f"❌ 管理者操作に失敗しました: {str(exc)[:400]}")
         Path(os.environ.get("HM_NOTIFIED_FILE", "/tmp/hm_notified")).write_text("1")
-        print(f"admin job failed: {exc}", file=sys.stderr)
+        print(f"admin job failed: {_sec.redact(exc) if _sec else exc}", file=sys.stderr)
         return 1
     edit_original(app_id, token, message if ok else f"❌ {message}")
     print(message)
