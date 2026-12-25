@@ -33,6 +33,23 @@
     "hand": "",
     "mirror": false
    }
+  },
+  {
+   "id": "52a322cedbcf",
+   "ts": "2026-12-25T14:18:53+00:00",
+   "user_id": "963912153482543164",
+   "command": "analyze",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586025190012223588/IMG_0665.mov?ex=6b2fcc90&is=6b2e7b10&hm=fffcb5dda333b1e1c22b563648dde1e98eac8d9031d4701b531fec3fda271d4a&",
+    "filename": "IMG_0665.mov",
+    "youtube_url": "",
+    "drill": "skate_handling",
+    "start": "",
+    "end": "",
+    "focus": "",
+    "hand": "",
+    "mirror": false
+   }
   }
  ]
 }
