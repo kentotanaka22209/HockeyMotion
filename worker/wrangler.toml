@@ -1,0 +1,14 @@
+# HockeyMotion Discord Interactions Endpoint
+# Deploy:  cd worker && npx wrangler deploy
+# Secret:  npx wrangler secret put GH_TOKEN   (never commit the token)
+name = "hockeymotion-discord"
+main = "index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Discord Developer Portal > your app > General Information > Public Key
+# (public value, safe to commit once filled in)
+DISCORD_PUBLIC_KEY = ""
+GH_REPO = "kentotanaka22209/HockeyMotion"
+GH_WORKFLOW = "analyze.yml"
+GH_REF = "main"
