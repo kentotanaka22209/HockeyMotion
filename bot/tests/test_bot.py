@@ -394,3 +394,105 @@ class WeeklyQuizLeaderboardTest(unittest.TestCase):
         self.assertIn("クイズ最多正解: <@a> 1問", text)
         # no quiz data -> no quiz lines, still works
         self.assertNotIn("クイズ", weekly.summary_text(entries, now))
+
+
+class FailedJobsRetryTest(unittest.TestCase):
+    def test_record_prune_and_source_gate(self):
+        import tempfile
+        import failed_jobs
+        self.assertFalse(failed_jobs.has_source(None))
+        self.assertFalse(failed_jobs.has_source({"video_url": ""}))
+        self.assertTrue(failed_jobs.has_source(
+            {"video_url": "https://cdn.discordapp.com/a/v.mp4"}))
+        self.assertTrue(failed_jobs.has_source(
+            {"youtube_url": "https://youtu.be/x"}))
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "failed_jobs.json"
+            for i in range(failed_jobs.MAX_ENTRIES + 5):
+                entry = failed_jobs.record(
+                    "analyze",
+                    {"video_url": "https://cdn.discordapp.com/a/v.mp4",
+                     "filename": "v.mp4", "drill": "skate", "mirror": True,
+                     "unknown_key": "dropped"},
+                    user_id="u1", path=path)
+            entries = failed_jobs.load(path)
+            self.assertEqual(len(entries), failed_jobs.MAX_ENTRIES)
+            self.assertEqual(entries[-1]["id"], entry["id"])
+            self.assertEqual(entries[-1]["source"]["drill"], "skate")
+            self.assertNotIn("unknown_key", entries[-1]["source"])
+
+    def test_low_detection_retry_button_only_with_source(self):
+        import pipeline
+        import run_job
+        plain = run_job.low_detection_result(
+            pipeline.LowDetectionError(10, 100), "clip.mp4")
+        self.assertIsNone(plain["components"])
+        self.assertIsNone(plain["_failed"])
+        gated = run_job.low_detection_result(
+            pipeline.LowDetectionError(10, 100), "clip.mp4",
+            source={"video_url": "https://cdn.discordapp.com/a/v.mp4",
+                    "filename": "v.mp4"},
+            user_id="owner1")
+        btn = gated["components"][0]["components"][0]
+        self.assertIn("再試行", btn["label"])
+        self.assertEqual(
+            btn["custom_id"],
+            f"result:retry:{gated['_failed']['id']}:owner1")
+        self.assertIn("再試行ボタン", gated["embeds"][0]["description"])
+
+    def test_pro_genre_option_registered(self):
+        import register_commands
+        pro = next(c for c in register_commands.COMMANDS
+                   if c["name"] == "pro")
+        genre = next(o for o in pro["options"] if o["name"] == "genre")
+        self.assertEqual([c["value"] for c in genre["choices"]],
+                         ["skate", "handling", "skate_handling",
+                          "shooting", "passing"])
+
+
+class RenderLayoutTest(unittest.TestCase):
+    def _result(self):
+        doc = {"meta": {"technique": "stickhandling",
+                        "genre_label": "スケート+ハンドリング",
+                        "video_width": 854, "video_height": 480},
+               "scores": {"overall": 80, "axes": {
+                   "stance": 90, "rom_power": 55, "vision": 70,
+                   "tempo_release": 65, "stability": 85}},
+               "summary": {"look_up_ratio": 0.8, "avg_knee_angle": 140,
+                           "weight_transfer_vel": 1.2,
+                           "top_hand_extension": 1.1,
+                           "quick_release_ms": 600,
+                           "release_head_up_ratio": 0.9,
+                           "dribble_hz": 2.5, "puck_zone_width": 1.0},
+               "frames": [{"t": i / 30, "pose_px": {}, "tracks_px": {}}
+                          for i in range(90)],
+               "events": [{"frame": 10, "label": "最深スタンス"},
+                          {"frame": 45, "label": "最大リーチ"},
+                          {"frame": 80, "label": ""}]}
+        import numpy as np
+        frames = [np.full((480, 854, 3), 40, dtype=np.uint8)
+                  for _ in range(90)]
+        return {"doc": doc, "pro_doc": doc, "frames_bgr": frames,
+                "pro_video": Path("/nonexistent-pro.mp4"),
+                "dtw_map": list(range(90))}
+
+    def test_score_card_and_keyframe_sheet_render(self):
+        import tempfile
+        import render
+        with tempfile.TemporaryDirectory() as td:
+            card = render.score_card(self._result(), Path(td) / "s.png",
+                                     {"overall": 88})
+            from PIL import Image
+            self.assertEqual(Image.open(card).size, (1200, 675))
+            sheet = render.keyframe_sheet(self._result(),
+                                          Path(td) / "k.png")
+            # 3 columns x 420, header 54 + two 260px rows
+            self.assertEqual(Image.open(sheet).size, (1260, 574))
+
+    def test_fit_font_shrinks_long_title(self):
+        import render
+        from PIL import Image, ImageDraw
+        d = ImageDraw.Draw(Image.new("RGB", (800, 100)))
+        long_title = "HockeyMotion  スケート+ハンドリング / スティックハンドリング"
+        font = render._fit_font(d, long_title, 400, 38)
+        self.assertLessEqual(d.textlength(long_title, font=font), 400)

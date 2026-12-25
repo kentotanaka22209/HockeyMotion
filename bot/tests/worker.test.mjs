@@ -275,3 +275,77 @@ test("mystats includes quiz record", async () => {
   const data = await body(await __test.handleMystats(ENV, command("mystats")));
   assert.match(data.data.embeds[0].description, /クイズ: 2問・正解1問（正答率 50%）/);
 });
+
+const PRO_MANIFEST = { templates: [
+  { id: "p1", technique: "forward_stride", title: "Stride", subtitle: "s", video_file: "a.mp4", overall_score: 88 },
+  { id: "p2", technique: "crossover", title: "Cross", subtitle: "s", video_file: "b.mp4", overall_score: 94 },
+  { id: "p3", technique: "stickhandling", title: "Handling", subtitle: "s", video_file: "c.mp4", overall_score: 99 },
+  { id: "p4", technique: "wrist_shot", title: "Wrist", subtitle: "s", video_file: "d.mp4", overall_score: 82 },
+  { id: "p5", technique: "stickhandling", genre: "skate_handling", title: "CustomSH", subtitle: "s", video_url: "https://example.com/v.mp4" },
+] };
+
+test("/pro genre filter narrows by technique set and custom genre", async () => {
+  mockFetch((url) => url.includes("manifest.json") ? { json: PRO_MANIFEST } : {});
+  const skate = command("pro");
+  skate.data.options = [{ name: "genre", value: "skate" }];
+  const desc = (await body(await __test.handlePro(ENV, skate)))
+    .data.embeds[0].description;
+  assert.match(desc, /Stride/);
+  assert.match(desc, /Cross/);
+  assert.doesNotMatch(desc, /Handling/);
+  assert.doesNotMatch(desc, /Wrist/);
+  const handling = command("pro");
+  handling.data.options = [{ name: "genre", value: "handling" }];
+  const desc2 = (await body(await __test.handlePro(ENV, handling)))
+    .data.embeds[0].description;
+  assert.match(desc2, /Handling/);
+  assert.doesNotMatch(desc2, /CustomSH/); // explicit genre wins
+  const both = command("pro");
+  both.data.options = [{ name: "genre", value: "skate" },
+                       { name: "drill", value: "crossover" }];
+  const desc3 = (await body(await __test.handlePro(ENV, both)))
+    .data.embeds[0].description;
+  assert.match(desc3, /Cross/);
+  assert.doesNotMatch(desc3, /Stride/);
+});
+
+test("retry button re-dispatches failed source for owner only", async () => {
+  const calls = mockFetch((url) => url.includes("failed_jobs.json")
+    ? { json: { entries: [{ id: "fail1", user_id: "owner1",
+        command: "analyze",
+        source: { video_url: "https://cdn.discordapp.com/attachments/1/2/v.mp4",
+                  filename: "v.mp4", drill: "skate", focus: "left",
+                  hand: "left", mirror: false } }] } }
+    : {});
+  const c = ctx();
+  const resp = await __test.handleComponent(ENV,
+    interaction("result:retry:fail1:owner1"), c);
+  assert.equal((await body(resp)).type, 5); // deferred
+  await Promise.all(c.pending);
+  const dispatch = calls.find(x => x.url.includes("analyze.yml"));
+  assert.ok(dispatch, "analyze.yml dispatched");
+  const inputs = JSON.parse(dispatch.opts.body).inputs;
+  assert.equal(inputs.command, "analyze");
+  assert.equal(inputs.video_url, "https://cdn.discordapp.com/attachments/1/2/v.mp4");
+  assert.equal(inputs.drill, "skate");
+  assert.equal(inputs.hand, "left");
+  assert.equal(inputs.mirror, "");
+  assert.equal(inputs.channel_id, "chan1");
+  const denied = await body(await __test.handleComponent(ENV,
+    interaction("result:retry:fail1:owner1", "stranger"), ctx()));
+  assert.match(denied.data.content, /所有者か管理者/);
+});
+
+test("retry with missing record guides to wait / re-upload", async () => {
+  mockFetch((url) => url.includes("failed_jobs.json")
+    ? { json: { entries: [] } } : {});
+  const c = ctx();
+  await __test.handleComponent(ENV,
+    interaction("result:retry:gone1:owner1"), c);
+  await Promise.all(c.pending);
+  // deferredWork edits @original with the guidance; assert via fetch mock
+  // is indirect, so call dispatchRetry directly for the message.
+  const out = await __test.dispatchRetry(ENV,
+    interaction("result:retry:gone1:owner1"));
+  assert.match(out.content, /少し待ってから/);
+});
