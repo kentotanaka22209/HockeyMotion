@@ -1,0 +1,22 @@
+name: Daily IQ Quiz
+# 12:00 UTC = 21:00 JST daily quiz to #match-iq.
+on:
+  schedule:
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quiz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q "requests>=2.31"
+      - name: Post daily quiz
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+        run: python bot/daily_quiz.py

@@ -162,8 +162,17 @@ jobs:
           python3 -c "import zipfile,sys; sys.exit(0 if zipfile.is_zipfile('/tmp/pose_landmarker_full.task') else 1)"
 
 
+      - name: Restore Pose cache (cross-job reuse)
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/hm-pose-cache
+          key: hm-pose-${{ github.run_id }}
+          restore-keys: |
+            hm-pose-
+
       - name: Run job
         env:
+          POSE_CACHE_DIR: /home/runner/.cache/hm-pose-cache
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           POSE_MODEL_PATH: /tmp/pose_landmarker_full.task
@@ -189,6 +198,13 @@ jobs:
           JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
         run: python bot/run_job.py
 
+
+      - name: Save Pose cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/hm-pose-cache
+          key: hm-pose-${{ github.run_id }}
 
       - name: Notify failure to Discord
         if: failure()
