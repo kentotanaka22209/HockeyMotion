@@ -349,3 +349,150 @@ test("retry with missing record guides to wait / re-upload", async () => {
     interaction("result:retry:gone1:owner1"));
   assert.match(out.content, /少し待ってから/);
 });
+
+test("mystats shows leaderboard toggle + delete buttons and state", async () => {
+  mockFetch((url) => {
+    if (url.includes("user_settings.json")) return { json: { users: {
+      owner1: { leaderboard_opt_out: true } } } };
+    if (url.includes("history.json")) return { json: { entries: [
+      { user_id: "owner1", technique: "crossover", overall: 77, ts: "2026-12-24T00:00:00Z" },
+    ] } };
+    return {};
+  });
+  const data = await body(await __test.handleMystats(ENV, command("mystats")));
+  assert.match(data.data.embeds[0].description, /ランキング掲載: \*\*OFF\*\*/);
+  const btns = data.data.components[0].components;
+  assert.equal(btns[0].custom_id, "mystats:toggle-leaderboard");
+  assert.match(btns[0].label, /OFF（ONにする）/);
+  assert.equal(btns[1].custom_id, "mystats:delete");
+  // no-record users get the first-time 3-step guide plus the buttons
+  mockFetch(() => ({ json: { entries: [], users: {} } }));
+  const empty = await body(await __test.handleMystats(ENV, command("mystats")));
+  assert.match(empty.data.embeds[0].description, /はじめての3ステップ/);
+  assert.match(empty.data.embeds[0].description, /ランキング掲載: \*\*ON\*\*/);
+  assert.equal(empty.data.components[0].components.length, 2);
+});
+
+test("mystats toggle dispatches user-data.yml with desired state", async () => {
+  const calls = mockFetch((url) => url.includes("user_settings.json")
+    ? { json: { users: {} } } : {}); // currently ON -> opt out
+  const c = ctx();
+  const resp = await __test.handleComponent(ENV,
+    interaction("mystats:toggle-leaderboard"), c);
+  assert.equal((await body(resp)).type, 5);
+  await Promise.all(c.pending);
+  const dispatch = calls.find(x => x.url.includes("user-data.yml"));
+  assert.ok(dispatch, "user-data.yml dispatched");
+  const inputs = JSON.parse(dispatch.opts.body).inputs;
+  assert.equal(inputs.action, "set_leaderboard");
+  assert.equal(inputs.user_id, "owner1");
+  assert.equal(inputs.leaderboard_opt_out, "true");
+});
+
+test("mystats delete asks confirmation with counts, then dispatches", async () => {
+  const calls = mockFetch((url) => {
+    if (url.includes("history.json")) return { json: { entries: [
+      { user_id: "owner1", technique: "crossover", overall: 77, ts: "2026-12-24T00:00:00Z" },
+      { user_id: "other", technique: "crossover", overall: 70, ts: "2026-12-24T00:00:00Z" },
+    ] } };
+    if (url.includes("quiz_scores.json")) return { json: { entries: [
+      { user_id: "owner1", quiz_id: "q01", correct: true, ts: "2026-12-24T00:00:00Z" },
+    ] } };
+    return {};
+  });
+  const confirm = await body(await __test.handleComponent(ENV,
+    interaction("mystats:delete"), ctx()));
+  assert.equal(confirm.data.flags, 64);
+  assert.match(confirm.data.content, /解析記録 1件・クイズ記録 1件/);
+  assert.match(confirm.data.content, /取り消せません/);
+  assert.ok(!calls.some(x => x.url.includes("user-data.yml")),
+    "no dispatch before confirmation");
+  const c = ctx();
+  await __test.handleComponent(ENV, interaction("mystats:delete-ok"), c);
+  await Promise.all(c.pending);
+  const dispatch = calls.find(x => x.url.includes("user-data.yml"));
+  assert.ok(dispatch, "user-data.yml dispatched");
+  const inputs = JSON.parse(dispatch.opts.body).inputs;
+  assert.equal(inputs.action, "delete_my_data");
+  assert.equal(inputs.user_id, "owner1");
+  const cancel = await body(await __test.handleComponent(ENV,
+    interaction("mystats:delete-cancel"), ctx()));
+  assert.equal(cancel.type, 7);
+  assert.match(cancel.data.content, /やめました/);
+});
+
+test("leaderboard excludes opted-out users", async () => {
+  mockFetch((url) => {
+    if (url.includes("user_settings.json")) return { json: { users: {
+      b: { leaderboard_opt_out: true } } } };
+    if (url.includes("history.json")) return { json: { entries: [
+      { user_id: "a", technique: "wrist_shot", overall: 88, ts: "2026-12-24T00:00:00Z" },
+      { user_id: "b", technique: "wrist_shot", overall: 95, ts: "2026-12-23T00:00:00Z" },
+    ] } };
+    return {};
+  });
+  const inter = command("leaderboard");
+  inter.data.options = [{ name: "drill", value: "wrist_shot" }];
+  const desc = (await body(await __test.handleLeaderboard(ENV, inter)))
+    .data.embeds[0].description;
+  assert.match(desc, /🥇 <@a> 88点/);
+  assert.doesNotMatch(desc, /<@b>/);
+  assert.doesNotMatch(desc, /95点/);
+});
+
+test("maintenance mode blocks new analysis, admin exempt, panel shows it", async () => {
+  const env = { ...ENV, MAINTENANCE_MESSAGE: "21時まで停止中" };
+  const blocked = await body(__test.checkMaintenance(env,
+    interaction("result:mirror:e1:stickhandling:80:owner1")));
+  assert.equal(blocked.data.flags, 64);
+  assert.match(blocked.data.content, /メンテナンス中/);
+  assert.match(blocked.data.content, /21時まで停止中/);
+  assert.equal(__test.checkMaintenance(env,
+    interaction("x", "admin1")), null);
+  assert.equal(__test.checkMaintenance(ENV,
+    interaction("x", "owner1")), null);
+  assert.equal(__test.checkMaintenance(
+    { ...ENV, MAINTENANCE_MESSAGE: "  " }, interaction("x")), null);
+  // mirror button is refused without dispatching
+  const calls = mockFetch(() => ({}));
+  const resp = await body(await __test.handleComponent(env,
+    interaction("result:mirror:e1:stickhandling:80:owner1"), ctx()));
+  assert.match(resp.data.content, /メンテナンス中/);
+  assert.equal(calls.length, 0);
+  // /admin panel surfaces the state both ways
+  const on = await body(__test.adminPanel(env));
+  assert.match(on.data.embeds[0].description, /メンテナンスモード: ON/);
+  assert.match(on.data.embeds[0].description, /21時まで停止中/);
+  const off = await body(__test.adminPanel(ENV));
+  assert.match(off.data.embeds[0].description, /メンテナンスモード: OFF/);
+});
+
+test("maintenance mode refuses signed /analyze before dispatch", async () => {
+  const kp = await crypto.subtle.generateKey(
+    { name: "Ed25519" }, true, ["sign", "verify"]);
+  const raw = new Uint8Array(
+    await crypto.subtle.exportKey("raw", kp.publicKey));
+  const pubHex = [...raw].map(b => b.toString(16).padStart(2, "0")).join("");
+  const payload = JSON.stringify({ type: 2, application_id: "app",
+    token: "tok", channel_id: "chan1", guild_id: "guild1",
+    member: { user: { id: "owner1" } },
+    data: { name: "analyze", options: [] } });
+  const ts = "1700000000";
+  const sig = new Uint8Array(await crypto.subtle.sign(
+    { name: "Ed25519" }, kp.privateKey,
+    new TextEncoder().encode(ts + payload)));
+  const sigHex = [...sig].map(b => b.toString(16).padStart(2, "0")).join("");
+  const calls = mockFetch(() => ({}));
+  const env = { ...ENV, DISCORD_PUBLIC_KEY: pubHex,
+                MAINTENANCE_MESSAGE: "停止中" };
+  const resp = await worker.fetch(new Request(
+    "https://example.com/interactions",
+    { method: "POST", body: payload,
+      headers: { "x-signature-ed25519": sigHex,
+                 "x-signature-timestamp": ts } }), env, ctx());
+  const data = await body(resp);
+  assert.equal(data.type, 4); // immediate ephemeral, not deferred
+  assert.equal(data.data.flags, 64);
+  assert.match(data.data.content, /メンテナンス中/);
+  assert.equal(calls.length, 0); // no workflow dispatch
+});

@@ -496,3 +496,167 @@ class RenderLayoutTest(unittest.TestCase):
         long_title = "HockeyMotion  スケート+ハンドリング / スティックハンドリング"
         font = render._fit_font(d, long_title, 400, 38)
         self.assertLessEqual(d.textlength(long_title, font=font), 400)
+
+
+class UserSettingsDeleteTest(unittest.TestCase):
+    def _seed(self, td):
+        import json
+        import failed_jobs
+        import history
+        import quiz_scores
+        import user_settings
+        data = Path(td)
+        history.save([
+            {"id": "h1", "user_id": "u1", "technique": "crossover",
+             "overall": 80, "ts": "2026-12-24T00:00:00+00:00"},
+            {"id": "h2", "user_id": "u2", "technique": "crossover",
+             "overall": 90, "ts": "2026-12-24T00:00:00+00:00"},
+            {"id": "h3", "user_id": None, "technique": "crossover",
+             "overall": 70, "ts": "2026-12-24T00:00:00+00:00"},
+        ], data / "history.json")
+        quiz_scores.record("u1", "q01", True, data / "quiz_scores.json")
+        quiz_scores.record("u2", "q01", False, data / "quiz_scores.json")
+        failed_jobs.record("analyze", {"video_url": "https://x/v.mp4"},
+                           user_id="u1", path=data / "failed_jobs.json")
+        failed_jobs.record("analyze", {"video_url": "https://x/v.mp4"},
+                           user_id="u2", path=data / "failed_jobs.json")
+        settings = {"users": {}}
+        user_settings.set_opt_out(settings, "u1", True)
+        user_settings.set_opt_out(settings, "u2", False)
+        user_settings.save(settings, data / "user_settings.json")
+        return data
+
+    def test_opt_out_default_and_toggle(self):
+        import tempfile
+        import user_data_job
+        import user_settings
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "user_settings.json"
+            self.assertFalse(user_settings.is_opted_out(
+                user_settings.load(path), "u1"))  # default: listed
+            user_data_job.set_leaderboard_opt_out("u1", True, path)
+            settings = user_settings.load(path)
+            self.assertTrue(user_settings.is_opted_out(settings, "u1"))
+            self.assertEqual(user_settings.opted_out_ids(settings), {"u1"})
+            # idempotent set (double tap / retry does not flip back)
+            user_data_job.set_leaderboard_opt_out("u1", True, path)
+            self.assertTrue(user_settings.is_opted_out(
+                user_settings.load(path), "u1"))
+            user_data_job.set_leaderboard_opt_out("u1", False, path)
+            self.assertFalse(user_settings.is_opted_out(
+                user_settings.load(path), "u1"))
+
+    def test_delete_user_data_only_own_records(self):
+        import tempfile
+        import failed_jobs
+        import history
+        import quiz_scores
+        import user_data_job
+        import user_settings
+        with tempfile.TemporaryDirectory() as td:
+            data = self._seed(td)
+            counts = user_data_job.delete_user_data(
+                "u1", data / "history.json", data / "quiz_scores.json",
+                data / "failed_jobs.json", data / "user_settings.json")
+            self.assertEqual(counts, {"history": 1, "quiz_scores": 1,
+                                      "failed_jobs": 1, "settings": 1})
+            self.assertEqual(
+                [e["id"] for e in history.load(data / "history.json")],
+                ["h2", "h3"])  # other user + anonymous entries stay
+            self.assertEqual(
+                [e["user_id"] for e in quiz_scores.load(
+                    data / "quiz_scores.json")], ["u2"])
+            self.assertEqual(
+                [e["user_id"] for e in failed_jobs.load(
+                    data / "failed_jobs.json")], ["u2"])
+            settings = user_settings.load(data / "user_settings.json")
+            self.assertNotIn("u1", settings["users"])
+            self.assertIn("u2", settings["users"])
+            # second delete is a no-op
+            counts = user_data_job.delete_user_data(
+                "u1", data / "history.json", data / "quiz_scores.json",
+                data / "failed_jobs.json", data / "user_settings.json")
+            self.assertEqual(sum(counts.values()), 0)
+
+    def test_user_data_job_cli(self):
+        import tempfile
+        import user_data_job
+        import user_settings
+        with tempfile.TemporaryDirectory() as td:
+            rc = user_data_job.main([
+                "--action", "set_leaderboard", "--user-id", "u1",
+                "--leaderboard-opt-out", "true", "--data-dir", td])
+            self.assertEqual(rc, 0)
+            self.assertTrue(user_settings.is_opted_out(
+                user_settings.load(Path(td) / "user_settings.json"), "u1"))
+            self.assertEqual(user_data_job.main(["--data-dir", td]), 1)
+
+    def test_weekly_leaderboard_excludes_opted_out(self):
+        from datetime import datetime, timezone
+        import weekly
+        now = datetime(2026, 12, 25, tzinfo=timezone.utc)
+        entries = [{"technique": "wrist_shot", "overall": 88,
+                    "user_id": "a", "ts": "2026-12-24T00:00:00+00:00"},
+                   {"technique": "wrist_shot", "overall": 95,
+                    "user_id": "b", "ts": "2026-12-24T00:00:00+00:00"}]
+        text = weekly.summary_text(entries, now, None, {"b"})
+        self.assertIn("<@a> 88点", text)
+        self.assertNotIn("<@b>", text)
+
+
+class ProFallbackTest(unittest.TestCase):
+    def test_load_pro_unregistered_cases(self):
+        import json
+        import tempfile
+        import pipeline
+        # registered built-in still loads
+        doc, video = pipeline.load_pro("stickhandling")
+        self.assertIsNotNone(doc)
+        self.assertTrue(video.exists())
+        with tempfile.TemporaryDirectory() as td:
+            pro_dir = Path(td)
+            # manifest without the template (admin deleted it)
+            (pro_dir / "manifest.json").write_text(
+                json.dumps({"templates": []}), encoding="utf-8")
+            self.assertEqual(
+                pipeline.load_pro("stickhandling", pro_dir), (None, None))
+            # manifest lists it but local files are missing
+            pro_id = pipeline.RULES["techniques"]["stickhandling"][
+                "default_pro_id"]
+            (pro_dir / "manifest.json").write_text(json.dumps(
+                {"templates": [{"id": pro_id}]}), encoding="utf-8")
+            self.assertEqual(
+                pipeline.load_pro("stickhandling", pro_dir), (None, None))
+            # no manifest at all
+            (pro_dir / "manifest.json").unlink()
+            self.assertEqual(
+                pipeline.load_pro("stickhandling", pro_dir), (None, None))
+
+    def test_render_score_only_without_pro(self):
+        import tempfile
+        import render
+        result = RenderLayoutTest()._result()
+        result["pro_doc"] = None
+        result["pro_video"] = None
+        result["pro_available"] = False
+        with tempfile.TemporaryDirectory() as td:
+            self.assertIsNone(render.compare_video(
+                result, Path(td) / "c.mp4"))
+            card = render.score_card(result, Path(td) / "s.png",
+                                     {"overall": 88})
+            from PIL import Image
+            self.assertEqual(Image.open(card).size, (1200, 675))
+            sheet = render.keyframe_sheet(result, Path(td) / "k.png")
+            # mine-only: header 54 + one 260px row
+            self.assertEqual(Image.open(sheet).size, (1260, 314))
+        cues = render.coaching_cues(result, {"overall": 88})
+        self.assertIn("プロ未登録のため単体解析", cues)
+        self.assertNotIn("プロ比で大きな崩れなし", cues)
+
+    def test_first_time_guide_gate(self):
+        import run_job
+        entries = [{"user_id": "u1"}, {"user_id": None}]
+        self.assertTrue(run_job.is_first_user(entries, "new-user"))
+        self.assertFalse(run_job.is_first_user(entries, "u1"))
+        self.assertFalse(run_job.is_first_user(entries, ""))
+        self.assertIn("3ステップ", run_job.FIRST_TIME_GUIDE)
