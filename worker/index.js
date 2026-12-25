@@ -378,7 +378,7 @@ async function lookupChannelKind(env, channelId, depth = 0) {
   if (known) return known;
   const cached = channelKindCache.get(String(channelId));
   if (cached && cached.expires > Date.now()) return cached.kind;
-  if (!env.DISCORD_TOKEN) return null;
+  if (!env.DISCORD_TOKEN) return "unknown"; // fail closed
   let kind = null;
   try {
     const ch = await discordApi(env, "GET", `/channels/${channelId}`);
@@ -393,7 +393,7 @@ async function lookupChannelKind(env, channelId, depth = 0) {
     } else {
       kind = "other";
     }
-  } catch { kind = null; } // fail open
+  } catch { kind = "unknown"; } // fail closed: unverifiable channel
   if (kind) channelKindCache.set(String(channelId),
     { kind, expires: Date.now() + 10 * 60_000 });
   return kind;
@@ -403,7 +403,10 @@ async function checkChannelGate(env, interaction) {
   const allowed = COMMAND_CHANNELS[name];
   if (!allowed || isAdmin(env, interaction)) return null;
   const kind = await lookupChannelKind(env, interaction.channel_id);
-  if (!kind || allowed.includes(kind)) return null;
+  if (allowed.includes(kind)) return null;
+  if (kind === "unknown") return ephemeral(
+    "⚠️ チャンネル種別を確認できませんでした。少し待って、" +
+    "🔒プライベート解析チャンネルか指定チャンネルで再実行してください。");
   if (name === "analyze") {
     // Reception channels (form-inbox / home) and everywhere else:
     // guide to a private channel with a one-tap button instead of
@@ -876,13 +879,39 @@ async function handleQuiz(env, interaction) {
     return embedReply("🧠 IQクイズ", "問題を読み込めませんでした。しばらくしてから試してください。",
       COLOR_AMBER, true);
   }
-  const q = questions[Math.floor(Math.random() * questions.length)];
+  // Weakness-linked: bias toward categories the user gets wrong,
+  // and avoid immediately repeating the last answered question.
+  let pool = questions, weakNote = "";
+  try {
+    const mine = (await fetchQuizScores(env))
+      .filter(e => e.user_id === userId(interaction));
+    if (mine.length >= 3) {
+      const byCat = {};
+      for (const e of mine) {
+        const cat = questions.find(x => x.id === e.quiz_id)?.category;
+        if (!cat) continue;
+        byCat[cat] ??= { n: 0, ok: 0 };
+        byCat[cat].n++; if (e.correct) byCat[cat].ok++;
+      }
+      const weak = Object.entries(byCat)
+        .filter(([, v]) => v.n >= 2)
+        .sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n)[0];
+      if (weak && weak[1].ok / weak[1].n < 0.7 && Math.random() < 0.7) {
+        pool = questions.filter(x => x.category === weak[0]);
+        weakNote = `\n\n🎯 苦手カテゴリ「${weak[0]}」を重点出題中` +
+          `（正答率 ${Math.round(weak[1].ok / weak[1].n * 100)}%）`;
+      }
+      const lastId = mine[mine.length - 1]?.quiz_id;
+      if (pool.length > 1) pool = pool.filter(x => x.id !== lastId);
+    }
+  } catch { /* random fallback */ }
+  const q = pool[Math.floor(Math.random() * pool.length)];
   logEvent("quiz_served", { user_id: userId(interaction), quiz_id: q.id });
   return jsonResponse({ type: RESPONSE_MESSAGE, data: {
     flags: EPHEMERAL,
     embeds: [{ title: `🧠 IQクイズ【${q.category}】`, color: COLOR_BLUE,
       description: `**${q.question}**\n\n` +
-        q.choices.map((c, i) => `${"ABCD"[i]}. ${c}`).join("\n") }],
+        q.choices.map((c, i) => `${"ABCD"[i]}. ${c}`).join("\n") + weakNote }],
     components: [actionRow(...q.choices.map((_, i) =>
       button(`quiz:ans:${q.id}:${i}`, "ABCD"[i], 2)))],
   }});
@@ -1578,10 +1607,17 @@ export default {
       if (channelGate) return channelGate;
       logEvent("instant_command", { command: interaction.data.name,
         user_id: userId(interaction) });
-      return { pb: handlePb, pro: handlePro, help: handleHelp,
+      const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
                leaderboard: handleLeaderboard,
-             }[interaction.data.name](env, interaction);
+             }[interaction.data.name];
+      // GitHub-backed handlers can exceed Discord's 3s ack window:
+      // defer ephemerally, then edit the original with the result.
+      return deferredWork(ctx, interaction, async () => {
+        const resp = await handler(env, interaction);
+        const payload = await resp.json();
+        return payload.data ?? { content: "結果を取得できませんでした。" };
+      });
     }
     if (interaction.type === INTERACTION_COMPONENT) {
       return handleComponent(env, interaction, ctx);
