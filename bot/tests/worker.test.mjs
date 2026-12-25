@@ -127,3 +127,77 @@ test("signed PING passes, bad signature is 401", async () => {
   const bad = await worker.fetch(req("00".repeat(64)), env, ctx());
   assert.equal(bad.status, 401);
 });
+
+const command = (name, user = "owner1") => ({
+  type: 2, application_id: "app", token: "tok", channel_id: "chan1",
+  guild_id: "guild1", member: { user: { id: user } },
+  data: { name, options: [] },
+});
+const QUIZ = { questions: [{ id: "q01", category: "2on1",
+  question: "Q?", choices: ["a", "b", "c", "d"], answer: 1,
+  explanation: "because" }] };
+
+test("help is ephemeral with buttons", async () => {
+  mockFetch(() => ({}));
+  const resp = await __test.handleHelp(ENV, command("help"));
+  const data = await body(resp);
+  assert.equal(data.data.flags, 64);
+  const ids = data.data.components[0].components.map(c => c.custom_id);
+  assert.deepEqual(ids, ["panel:private", "help:pro", "help:pb", "help:quiz"]);
+});
+
+test("mystats aggregates only own entries", async () => {
+  mockFetch((url) => url.includes("history.json") ? { json: { entries: [
+    { user_id: "owner1", technique: "wrist_shot", overall: 70, ts: "2026-12-20T00:00:00Z" },
+    { user_id: "owner1", technique: "wrist_shot", overall: 85, ts: "2026-12-24T00:00:00Z" },
+    { user_id: "other", technique: "wrist_shot", overall: 99, ts: "2026-12-24T00:00:00Z" },
+  ] } } : {});
+  const data = await body(await __test.handleMystats(ENV, command("mystats")));
+  assert.equal(data.data.flags, 64);
+  const desc = data.data.embeds[0].description;
+  assert.match(desc, /解析数: \*\*2本\*\*/);
+  assert.match(desc, /ベスト \*\*85点\*\*/);
+  assert.match(desc, /70 → 85/);
+  assert.doesNotMatch(desc, /99/);
+});
+
+test("mystats with no records guides to /analyze", async () => {
+  mockFetch(() => ({ json: { entries: [] } }));
+  const data = await body(await __test.handleMystats(ENV, command("mystats")));
+  assert.match(data.data.embeds[0].description, /まだあなたの解析記録がありません/);
+});
+
+test("quiz serves 4 buttons and judges answers", async () => {
+  mockFetch((url) => url.includes("quiz.json") ? { json: QUIZ } : {});
+  const data = await body(await __test.handleQuiz(ENV, command("quiz")));
+  assert.equal(data.data.flags, 64);
+  const btns = data.data.components[0].components;
+  assert.equal(btns.length, 4);
+  assert.equal(btns[1].custom_id, "quiz:ans:q01:1");
+  const ok = await body(await __test.answerQuiz(ENV,
+    interaction("quiz:ans:q01:1")));
+  assert.equal(ok.type, 7);
+  assert.match(ok.data.embeds[0].title, /正解/);
+  assert.match(ok.data.embeds[0].description, /because/);
+  const ng = await body(await __test.answerQuiz(ENV,
+    interaction("quiz:ans:q01:0")));
+  assert.match(ng.data.embeds[0].title, /不正解/);
+  assert.match(ng.data.embeds[0].description, /正解: B\. b/);
+});
+
+test("graph button dispatches graph.yml for owner only", async () => {
+  const calls = mockFetch(() => ({}));
+  const c = ctx();
+  await __test.handleComponent(ENV,
+    interaction("result:graph:entry1:stickhandling:80:owner1"), c);
+  await Promise.all(c.pending);
+  const dispatch = calls.find(x => x.url.includes("graph.yml"));
+  assert.ok(dispatch, "graph.yml dispatched");
+  const inputs = JSON.parse(dispatch.opts.body).inputs;
+  assert.equal(inputs.user_id, "owner1");
+  assert.equal(inputs.channel_id, "chan1");
+  const denied = await body(await __test.handleComponent(ENV,
+    interaction("result:graph:entry1:stickhandling:80:owner1", "stranger"),
+    ctx()));
+  assert.match(denied.data.content, /所有者か管理者/);
+});

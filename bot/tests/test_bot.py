@@ -112,3 +112,35 @@ class HistorySourceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QuizBankTest(unittest.TestCase):
+    def test_quiz_bank_valid(self):
+        import json
+        path = Path(__file__).resolve().parent.parent / "quiz.json"
+        questions = json.loads(path.read_text(encoding="utf-8"))["questions"]
+        self.assertEqual(len(questions), 20)
+        ids = [q["id"] for q in questions]
+        self.assertEqual(len(set(ids)), 20)
+        for q in questions:
+            self.assertEqual(len(q["choices"]), 4, q["id"])
+            self.assertIn(q["answer"], range(4), q["id"])
+            self.assertTrue(q["question"] and q["explanation"], q["id"])
+
+
+class GraphJobTest(unittest.TestCase):
+    def test_user_entries_filter(self):
+        import graph_job
+        entries = [{"user_id": "a", "overall": 1},
+                   {"user_id": "b", "overall": 2},
+                   {"overall": 3}]
+        self.assertEqual(len(graph_job.user_entries(entries, "a")), 1)
+        self.assertEqual(graph_job.user_entries(entries, "zzz"), [])
+
+
+class RegisterCommandsTest(unittest.TestCase):
+    def test_new_commands_registered(self):
+        import register_commands
+        names = [c["name"] for c in register_commands.COMMANDS]
+        for name in ("help", "mystats", "quiz"):
+            self.assertIn(name, names)
