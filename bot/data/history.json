@@ -110,6 +110,47 @@
     "mirror": false,
     "hand": ""
    }
+  },
+  {
+   "id": "03df783ad9a4",
+   "genre": "auto",
+   "ts": "2026-12-25T14:47:17+00:00",
+   "technique": "forward_stride",
+   "overall": 86,
+   "axes": {
+    "stance": 77,
+    "rom_power": 89,
+    "vision": 100,
+    "tempo_release": 94,
+    "stability": 76
+   },
+   "summary": {
+    "look_up_ratio": 1.0,
+    "avg_knee_angle": 151.0,
+    "dribble_hz": 2.93,
+    "weight_transfer_vel": 3.737,
+    "quick_release_ms": 1233.3
+   },
+   "shooting": null,
+   "pro_mode": "custom",
+   "pro_id": "custom_pro",
+   "pro_label": "自前プロ",
+   "message_url": "https://discord.com/channels/1585884257161711710/1586032594619727962/1586032598109659296",
+   "user_id": "963912153482543164",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586032288968216749/IMG_0665.mov?ex=6b2fd32c&is=6b2e81ac&hm=5d526ad2c75cee063b3b8043d85d832b33870e9f8feeda38b96f60db8588986e&",
+    "filename": "IMG_0665.mov",
+    "drill": "auto",
+    "focus": "center",
+    "start": "",
+    "end": "",
+    "mirror": false,
+    "hand": "",
+    "pro_mode": "custom",
+    "pro_template": "",
+    "pro_video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586032289761067028/ScreenRecording_12-21-2026_23-37-56_1.mov?ex=6b2fd32c&is=6b2e81ac&hm=c0de418f310dddf644f7fbd95b6ada1c0f1d47b7aaccb3dc5322b97c51bf1fc1&",
+    "pro_filename": "ScreenRecording_12-21-2026_23-37-56_1.mov"
+   }
   }
  ]
 }
