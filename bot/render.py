@@ -345,6 +345,12 @@ def coaching_cues(result: Dict, best: Optional[Dict] = None) -> str:
                  f"{tech_label} {doc['scores']['overall']}/100**"
                  "（このジャンルはプロ未登録のため単体解析です。"
                  "プロ比較動画は省略し、スコアのみ表示します）"]
+    conf = doc["meta"].get("classify_confidence")
+    if conf is not None and conf < 0.7:
+        lines.append(f"⚠️ 種目自動判定の確信度 {conf:.0%}（低め）。"
+                     "違う種目ならジャンルを指定して再解析してください。")
+    elif conf is not None and conf < 1.0:
+        lines.append(f"種目自動判定の確信度 {conf:.0%}")
     if best:
         lines.append(f"自己ベスト {best['overall']} 点との差 "
                      f"{doc['scores']['overall'] - best['overall']:+d} 点")

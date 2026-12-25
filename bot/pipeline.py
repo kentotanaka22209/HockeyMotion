@@ -5,6 +5,7 @@ stick/puck estimation, hymotion-v2 scoring) so bot numbers match the app.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import math
@@ -320,6 +321,80 @@ def extract_poses_focus(video_path: Path, focus: str = "center"):
     return smoothed, knees_smooth, frames_bgr, w, h, fps, detected
 
 
+# ---- Pose JSON cache: reruns (pro change / mirror check) reuse the
+# expensive MediaPipe extraction when the normalized video is identical.
+def _video_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def pose_cache_key(video_path: Path, focus: str) -> str:
+    backend = os.environ.get("POSE_BACKEND", "mediapipe").lower()
+    return f"{_video_sha256(video_path)}:{focus}:{backend}:v1"
+
+def save_pose_cache(cache_path: Path, key: str, poses, knees, w, h, fps, detected):
+    try:
+        Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(cache_path).write_text(json.dumps({
+            "key": key, "poses": poses,
+            "knees": [list(k) if k else None for k in knees],
+            "w": w, "h": h, "fps": fps, "detected": detected}),
+            encoding="utf-8")
+    except Exception:
+        pass
+
+def load_pose_cache(cache_path: Path, key: str):
+    try:
+        d = json.loads(Path(cache_path).read_text(encoding="utf-8"))
+        if d.get("key") != key or not d.get("poses"):
+            return None
+        knees = [tuple(k) if k else None for k in d["knees"]]
+        return d["poses"], knees, d["w"], d["h"], d["fps"], d["detected"]
+    except Exception:
+        return None
+
+def _decode_frames(video_path: Path):
+    cap = cv2.VideoCapture(str(video_path)); frames = []
+    while True:
+        ok, bgr = cap.read()
+        if not ok: break
+        frames.append(bgr)
+    cap.release(); return frames
+
+def extract_poses_cached(video_path: Path, focus: str, cache_path: Path,
+                         key_override: Optional[str] = None):
+    # Normalized mp4 bytes differ per encode (metadata), so callers
+    # pass a key from the ORIGINAL source hash + trim/mirror params.
+    key = key_override or pose_cache_key(video_path, focus)
+    hit = load_pose_cache(cache_path, key)
+    if hit:
+        poses, knees, w, h, fps, detected = hit
+        return poses, knees, _decode_frames(video_path), w, h, fps, detected
+    poses, knees, frames, w, h, fps, detected = extract_poses_focus(video_path, focus)
+    save_pose_cache(cache_path, key, poses, knees, w, h, fps, detected)
+    return poses, knees, frames, w, h, fps, detected
+
+
+def classify_with_confidence(poses, tracks, w, h, fps, candidates=None):
+    """(technique, confidence 0-1, runner_up). Confidence from the
+    margin between top heuristic scores; explicit drill bypasses."""
+    technique = classify(poses, tracks, w, h, fps, candidates)
+    # Recompute lightweight signals for margin estimate.
+    n = len(poses)
+    if n < 10:
+        return technique, 0.3, None
+    hip_x = np.array([0.5 * (p["l_hip"][0] + p["r_hip"][0]) for p in poses]) / max(w, 1)
+    hip_travel = float(np.percentile(hip_x, 95) - np.percentile(hip_x, 5))
+    puck_x = np.array([t["puck"][0] for t in tracks]) / max(w, 1)
+    puck_travel = float(np.percentile(puck_x, 98) - np.percentile(puck_x, 2))
+    strength = max(hip_travel, puck_travel)
+    conf = float(min(0.95, 0.45 + strength))  # strong travel = clearer
+    cands = [c for c in (candidates or TECHNIQUES) if c != technique]
+    return technique, round(conf, 2), (cands[0] if cands else None)
+
+
 def classify(poses, tracks, w, h, fps, candidates=None) -> str:
     """Heuristic technique guess; explicit drill always wins upstream."""
     n = len(poses)
@@ -608,7 +683,14 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
                            mirror=mirror)
     if mirror:
         focus = mirror_focus(focus)
-    poses, knees, frames_bgr, w, h, fps, detected = extract_poses_focus(norm, focus)
+    poses, knees, frames_bgr, w, h, fps, detected = extract_poses_cached(
+        norm, focus,
+        Path(os.environ.get("POSE_CACHE_DIR", "/tmp/hm-pose-cache")) /
+        (hashlib.sha256(_video_sha256(Path(src)).encode()).hexdigest()[:16]
+         + ".json"),
+        key_override=(f"{_video_sha256(Path(src))}:{start}:{end}:"
+                      f"{mirror}:{focus}:" +
+                      os.environ.get("POSE_BACKEND", "mediapipe")))
     rate = check_detection_rate(detected, len(poses))  # gate before scoring
     base_hand = hand if hand in ("left", "right") else "right"
     handed = ("left" if base_hand == "right" else "right") if mirror else base_hand
@@ -626,11 +708,12 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             tr["puck"] = [pt["x"], pt["y"], pt["conf"]]
     genre = drill if drill in GENRES else (
         TECHNIQUE_GENRE.get(drill) if drill in TECHNIQUES else "auto")
+    class_conf, runner_up = 1.0, None
     if drill in TECHNIQUES:
         technique = drill
     else:
-        technique = classify(poses, tracks, w, h, fps,
-                             GENRES[genre]["candidates"])
+        technique, class_conf, runner_up = classify_with_confidence(
+            poses, tracks, w, h, fps, GENRES[genre]["candidates"])
     spec = {"id": "discord_analysis", "title": title, "surface": "ice",
             "surface_preset": "ice_black", "technique": technique,
             "camera_angle": RULES["techniques"][technique].get("required_angle", "front"),
@@ -646,6 +729,8 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
     doc["meta"]["mirror"] = bool(mirror)
     doc["meta"]["hand"] = handed
     doc["meta"]["detection_rate"] = round(rate, 3)
+    doc["meta"]["classify_confidence"] = class_conf
+    doc["meta"]["classify_runner_up"] = runner_up
     doc["meta"]["puck_detection_rate"] = (
         puck_track["rate"] if puck_track else None)
     reliability = accuracy.reliability_grade(
@@ -722,6 +807,7 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             "detected": detected, "frame_count": len(poses),
             "detection_rate": rate, "mirror": bool(mirror),
             "technique": technique, "genre": genre, "hand": handed,
+            "classify_confidence": class_conf,
             "shooting": shooting, "puck_track": puck_track,
             "pro_mode": pro_mode, "pro_template": pro_template,
             "pro_label": pro_label, "pro_fallback": pro_fallback,

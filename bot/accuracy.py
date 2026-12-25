@@ -119,10 +119,14 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
             else:
                 filled[i][key] = [float(xs[i]), float(ys[i]), vis]
     # Zero-phase smoothing per key (positions only; visibility kept).
+    # Confidence blend: keys seen poorly get a lower cutoff (stronger
+    # smoothing) so jitter from half-trusted landmarks is damped more.
     for key in pose_keys:
         xy = np.array([filled[i][key][:2] for i in range(n)],
                       dtype=np.float64)
-        sm = zero_phase_filter(xy, fps, _cutoff_for(key))
+        mean_vis = float(np.mean([filled[i][key][2] for i in range(n)])) if n else 1.0
+        cutoff = _cutoff_for(key) * (0.55 + 0.45 * min(1.0, mean_vis / CONF_BLEND))
+        sm = zero_phase_filter(xy, fps, cutoff)
         for i in range(n):
             filled[i][key] = [round(float(sm[i][0]), 2),
                               round(float(sm[i][1]), 2),
