@@ -284,6 +284,24 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                     a = mid + (a - mid) * scale; b = mid + (b - mid) * scale
                     filled[i][left] = [float(a[0]), float(a[1]), filled[i][left][2]]
                     filled[i][right] = [float(b[0]), float(b[1]), filled[i][right][2]]
+    # Neck-length consistency: shoulder-midpoint to nose distance is
+    # near-constant; a frame deviating >50% is a head snap to another
+    # person / helmet edge. Pull nose toward the boundary.
+    if "nose" in pose_keys and "l_shoulder" in pose_keys and "r_shoulder" in pose_keys and n >= 5:
+        lens = []
+        for i in range(n):
+            mid = 0.5 * (np.array(filled[i]["l_shoulder"][:2]) + np.array(filled[i]["r_shoulder"][:2]))
+            lens.append(float(np.linalg.norm(np.array(filled[i]["nose"][:2]) - mid)))
+        med = float(np.median(lens))
+        if med > 1.0:
+            for i in range(n):
+                if lens[i] > 1.5 * med or lens[i] < 0.5 * med:
+                    mid = 0.5 * (np.array(filled[i]["l_shoulder"][:2]) + np.array(filled[i]["r_shoulder"][:2]))
+                    b = np.array(filled[i]["nose"][:2])
+                    target = min(max(lens[i], 0.5 * med), 1.5 * med)
+                    if lens[i] > 1e-6:
+                        b = mid + (b - mid) * (target / lens[i])
+                        filled[i]["nose"] = [float(b[0]), float(b[1]), filled[i]["nose"][2]]
     # Velocity clamp: a landmark cannot teleport faster than a
     # body-scaled step per frame. Sustained fast motion (wrist in a
     # shot) gets a generous cap; torso keys are slow by anatomy.
