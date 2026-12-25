@@ -175,6 +175,33 @@ COMMANDS = [
         ],
     },
     {
+        "name": "goal",
+        "description": "目標点までの差と到達目安を見る（自分だけ表示）",
+        "type": 1,
+        "options": [
+            {"name": "target", "description": "【任意】目標点（省略で自己ベスト+5）",
+             "type": 10, "required": False, "min_value": 1, "max_value": 100},
+            {"name": "drill", "description": "【任意】種目。省略で最新の種目",
+             "type": 3, "required": False,
+             "choices": [c for c in DRILL_CHOICES if c["value"] != "auto"]},
+        ],
+    },
+    {
+        "name": "drill",
+        "description": "弱点軸に合わせた今日の練習メニュー（自分だけ表示）",
+        "type": 1,
+        "options": [
+            {"name": "drill", "description": "【任意】種目。省略で直近の記録から",
+             "type": 3, "required": False,
+             "choices": [c for c in DRILL_CHOICES if c["value"] != "auto"]},
+        ],
+    },
+    {
+        "name": "streak",
+        "description": "直近14日の活動と連続日数を見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
         "type": 1,
