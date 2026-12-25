@@ -1472,7 +1472,7 @@ class EdgeSpikeTest(unittest.TestCase):
         out=accuracy.refine_poses(raw,["l_wrist"],30.0)
         self.assertLess(abs(out[0]["l_wrist"][0]-100.0),25)
 
-class RedactMoreTest(unittest.TestCase):
+class RedactMoreTestB2(unittest.TestCase):
     def test_webhook_password_auth(self):
         import security
         out=security.redact("webhooks/123456/abcDEF123 password=hunter2 Authorization: Bot xyz")
@@ -1597,10 +1597,30 @@ class NeckConsistencyTest(unittest.TestCase):
         # median neck length 60px, boundary 90px above midpoint y=160
         self.assertGreater(out[7]["nose"][1],40.0)
 
-class RedactMore2Test(unittest.TestCase):
+class RedactMore2TestB2(unittest.TestCase):
     def test_redact_hf_stripe_twilio_sendgrid(self):
         import security
         out=security.redact("hf_"+"a"*24+" sk_live_"+"b"*24+" SK"+"0"*32+
                             " SG."+"c"*20+"."+"d"*20)
         for frag in ("hf_","sk_live","SK000","SG."):
+            self.assertNotIn(frag,out)
+
+class FootBoneLengthTest(unittest.TestCase):
+    def test_stretched_foot_pulled_back(self):
+        import accuracy, math
+        raw=[]
+        for i in range(30):
+            x=320.0 if i==15 else 160.0
+            raw.append({"l_ankle":[100.0,300.0,0.99],"l_foot":[x,300.0,0.99],
+                        "l_heel":[90.0,305.0,0.99]})
+        out=accuracy.refine_poses(raw,["l_ankle","l_foot","l_heel"],30.0)
+        d=math.hypot(out[15]["l_foot"][0]-out[15]["l_ankle"][0],
+                     out[15]["l_foot"][1]-out[15]["l_ankle"][1])
+        self.assertLess(d,120)  # median 60 -> cap 90 + smoothing slack
+
+class RedactAiKeysTest(unittest.TestCase):
+    def test_anthropic_xai_openai_proj(self):
+        import security
+        out=security.redact("sk-ant-"+"a"*30+" xai-"+"b"*30+" sk-proj-"+"c"*30)
+        for frag in ("sk-ant","xai-","sk-proj"):
             self.assertNotIn(frag,out)

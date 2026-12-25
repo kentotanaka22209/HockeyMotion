@@ -1194,3 +1194,18 @@ test("validEntries drops bad technique and caps scan", () => {
               {overall:70},{overall:101,technique:"crossover"}];
   assert.equal(__test.validEntries(rows).length,2);
 });
+
+test("rangeLines quartiles per technique", () => {
+  const rows=[50,60,70,80,90].map(o=>({ts:"2026-12-01T03:00:00Z",technique:"crossover",overall:o}));
+  const text=__test.rangeLines(rows).join("\n");
+  assert.match(text,/50–90点/); assert.match(text,/中央値 70点/);
+  assert.match(__test.rangeLines([]).join("\n"),/3本以上/);
+});
+
+test("comebackLines after long gap", () => {
+  const rows=[{ts:"2026-12-01T03:00:00Z",technique:"crossover",overall:60},
+              {ts:"2026-12-11T03:00:00Z",technique:"crossover",overall:72}];
+  const text=__test.comebackLines(rows).join("\n");
+  assert.match(text,/10日ぶり/); assert.match(text,/60→72点/);
+  assert.match(__test.comebackLines([]).join("\n"),/まだありません/);
+});
