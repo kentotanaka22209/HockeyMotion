@@ -1209,3 +1209,38 @@ test("comebackLines after long gap", () => {
   assert.match(text,/10日ぶり/); assert.match(text,/60→72点/);
   assert.match(__test.comebackLines([]).join("\n"),/まだありません/);
 });
+
+test("plateauLines slope verdict", () => {
+  const rows=[60,62,64,66,68,70].map((o,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,technique:"crossover",overall:o}));
+  assert.match(__test.plateauLines(rows).join("\n"),/上昇中/);
+  assert.match(__test.plateauLines([]).join("\n"),/6本以上/);
+});
+test("firstlastLines growth", () => {
+  const rows=[50,52,54,70,72,74].map((o,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,technique:"crossover",overall:o}));
+  assert.match(__test.firstlastLines(rows).join("\n"),/52\.0 → 72\.0点/);
+});
+test("varietyLines entropy", () => {
+  const rows=[...Array(4)].map(()=>({technique:"crossover",overall:70}))
+    .concat([...Array(4)].map(()=>({technique:"wrist_shot",overall:70})));
+  assert.match(__test.varietyLines(rows).join("\n"),/実効種目数 \*\*2\.0\*\*/);
+});
+test("percentileLines anonymous rank", () => {
+  const rows=[{user_id:"me",technique:"crossover",overall:90},
+              {user_id:"a",technique:"crossover",overall:70},
+              {user_id:"b",technique:"crossover",overall:80}];
+  assert.match(__test.percentileLines(rows,"me").join("\n"),/上位 \*\*0%\*\*/);
+  assert.match(__test.percentileLines(rows,"zzz").join("\n"),/まず/);
+});
+
+test("percentileLines excludes opted-out and low reliability", () => {
+  const rows=[{user_id:"me",technique:"crossover",overall:90},
+              {user_id:"a",technique:"crossover",overall:99},
+              {user_id:"b",technique:"crossover",overall:95,reliability:"低"}];
+  const settings={users:{a:{leaderboard_opt_out:true}}};
+  assert.match(__test.percentileLines(rows,"me",settings).join("\n"),/他の人の記録/);
+});
+
+test("efficiencyLines gain per clip", () => {
+  const rows=[50,52,54,70,72,74].map((o,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,technique:"crossover",overall:o}));
+  assert.match(__test.efficiencyLines(rows).join("\n"),/\+20\.0点/);
+});

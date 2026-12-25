@@ -142,8 +142,13 @@ class RegisterCommandsTest(unittest.TestCase):
     def test_new_commands_registered(self):
         import register_commands
         names = [c["name"] for c in register_commands.COMMANDS]
-        for name in ("help", "mystats", "quiz"):
+        for name in ("help", "mystats", "quiz", "plateau",
+                     "firstlast", "variety", "percentile",
+                     "efficiency"):
             self.assertIn(name, names)
+        # Discord caps guild commands at 100; duplicates break PUT.
+        self.assertEqual(len(names), len(set(names)))
+        self.assertLessEqual(len(names), 100)
 
 
 class SecurityTest(unittest.TestCase):
@@ -739,6 +744,19 @@ class AccuracyTest(unittest.TestCase):
         self.assertLess(doc["scores"]["axes"]["stance"],
                         base["scores"]["axes"]["stance"] - 20)
 
+    def test_heel_foot_boot_length_clamped(self):
+        import math
+        import accuracy
+        import pipeline
+        poses = self._synth()
+        # One frame: toe snaps far away (blade/ice misdetection).
+        poses[45]["l_foot"] = [poses[45]["l_heel"][0] + 400,
+                                poses[45]["l_heel"][1], 0.9]
+        refined = accuracy.refine_poses(poses, pipeline.B.POSE_KEYS, 30.0)
+        heel, foot = refined[45]["l_heel"], refined[45]["l_foot"]
+        span = math.hypot(foot[0]-heel[0], foot[1]-heel[1])
+        self.assertLess(span, 200)
+
     def test_low_confidence_landmark_interpolated(self):
         import accuracy
         import pipeline
@@ -1055,6 +1073,16 @@ class DownloadCapTest(unittest.TestCase):
         out = security.redact(f"auth {jwt} key sk-" + "d"*30)
         self.assertNotIn("eyJ", out)
         self.assertNotIn("sk-", out)
+
+class RedactMoreTokensTest(unittest.TestCase):
+    def test_redact_shopify_square_discord_mfa(self):
+        import security
+        for raw in ("shpat_"+"a"*24, "sq0atp-"+"b"*22,
+                    "mfa."+"c"*30):
+            out = security.redact(f"leak {raw} end")
+            self.assertNotIn(raw, out)
+            self.assertIn("[token]", out)
+
 
 class ReliabilityGradeTest(unittest.TestCase):
     def test_grades(self):
