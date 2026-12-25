@@ -52,7 +52,7 @@ permissions:
 jobs:
   share:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -63,10 +63,8 @@ jobs:
           if [ -n "$MASK_INTERACTION_TOKEN" ]; then echo "::add-mask::$MASK_INTERACTION_TOKEN"; fi
 
 
-      - name: Install ffmpeg (attachment compression fallback)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install ffmpeg if missing (compression fallback)
+        run: bash bot/ci_install.sh ffmpeg
 
       - uses: actions/setup-python@v5
         with:

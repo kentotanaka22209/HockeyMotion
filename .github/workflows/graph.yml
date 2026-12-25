@@ -33,7 +33,7 @@ permissions:
 jobs:
   graph:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -44,10 +44,14 @@ jobs:
           if [ -n "$MASK_INTERACTION_TOKEN" ]; then echo "::add-mask::$MASK_INTERACTION_TOKEN"; fi
 
 
-      - name: Install Japanese font
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: Cache Japanese font
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/hm-font
+          key: hm-font-notosanscjk-jp-v1
+
+      - name: Install Japanese font (single OTF, cached)
+        run: bash bot/ci_install.sh font
 
       - uses: actions/setup-python@v5
         with:

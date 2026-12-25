@@ -17,14 +17,18 @@ permissions:
 jobs:
   weekly:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install CJK font
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: Cache Japanese font
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/hm-font
+          key: hm-font-notosanscjk-jp-v1
+
+      - name: Install Japanese font (single OTF, cached)
+        run: bash bot/ci_install.sh font
 
       - uses: actions/setup-python@v5
         with:

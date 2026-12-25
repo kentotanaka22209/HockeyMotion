@@ -93,7 +93,7 @@ concurrency:
 jobs:
   analyze:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -108,11 +108,14 @@ jobs:
           done
 
 
-      - name: Install ffmpeg and MediaPipe system libs
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            ffmpeg fonts-noto-cjk libegl1 libgles2 libgl1
+      - name: Cache Japanese font
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/hm-font
+          key: hm-font-notosanscjk-jp-v1
+
+      - name: Install ffmpeg and MediaPipe system libs (skip if present)
+        run: bash bot/ci_install.sh ffmpeg egl font
 
       - uses: actions/setup-python@v5
         with:
@@ -133,8 +136,9 @@ jobs:
       - name: Download PoseLandmarker model
         if: steps.model-cache.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL -o /tmp/pose_landmarker_full.task \
+          curl -fsSL --retry 3 -o /tmp/pose_landmarker_full.task \
             https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task
+          python3 -c "import zipfile,sys; sys.exit(0 if zipfile.is_zipfile('/tmp/pose_landmarker_full.task') else 1)"
 
 
       - name: Run job
