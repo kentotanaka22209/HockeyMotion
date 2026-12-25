@@ -292,40 +292,44 @@ async function deletePrivateChannel(env, interaction) {
   return { content: "🗑️ チャンネルを削除しました。" };
 }
 
-function resultInfo(interaction) {
-  // custom_id: result:dm|share:<entryId>:<technique>:<score>
-  const parts = String(interaction.data.custom_id).split(":");
-  const link = interaction.guild_id && interaction.channel_id && interaction.message?.id
-    ? `https://discord.com/channels/${interaction.guild_id}/${interaction.channel_id}/${interaction.message.id}`
-    : "";
-  return { entryId: parts[2] ?? "", technique: parts[3] ?? "",
-           score: parts[4] ?? "", link };
-}
-function resultEmbed(interaction, title) {
-  const r = resultInfo(interaction);
-  const label = TECH_LABELS[r.technique] ?? r.technique;
-  return { title, color: COLOR_BLUE,
-    description: `**${label} ${r.score}/100**` +
-      (r.link ? `\n[解析結果（動画・スコアカード）を見る](${r.link})` : "") };
-}
-
-async function dmResult(env, interaction) {
-  const dm = await discordApi(env, "POST", "/users/@me/channels",
-    { recipient_id: userId(interaction) });
-  await discordApi(env, "POST", `/channels/${dm.id}/messages`,
-    { embeds: [resultEmbed(interaction, "🏒 解析結果")] });
-  return { content: "📩 DMに送りました。" };
-}
-
-async function shareResult(env, interaction) {
-  if (!env.SHARE_CHANNEL_ID) {
+// Share/DM copies the actual result (embeds + files re-uploaded) via
+// GitHub Actions (bot/share_job.py), instead of linking to the source
+// thread — so deleting the private channel does not break the shared post.
+async function dispatchCopy(env, interaction, mode) {
+  if (mode === "share" && !env.SHARE_CHANNEL_ID) {
     return { content: "⚙️ Worker変数 `SHARE_CHANNEL_ID`（共有先チャンネルID）が未設定です。" };
   }
-  const embed = resultEmbed(interaction, "🌐 解析結果の共有");
-  embed.description = `<@${userId(interaction)}> さんの結果\n` + embed.description;
-  await discordApi(env, "POST", `/channels/${env.SHARE_CHANNEL_ID}/messages`,
-    { embeds: [embed] });
-  return { content: `🌐 <#${env.SHARE_CHANNEL_ID}> に共有しました。` };
+  if (!interaction.channel_id || !interaction.message?.id) {
+    return { content: "元メッセージを特定できませんでした。" };
+  }
+  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
+  const inputs = {
+    mode,
+    source_channel_id: interaction.channel_id,
+    source_message_id: interaction.message.id,
+    target_channel_id: mode === "share" ? String(env.SHARE_CHANNEL_ID) : "",
+    user_id: userId(interaction),
+    // custom_id: result:dm|share:<entryId>:<technique>:<score>
+    entry_ref: String(interaction.data.custom_id).split(":").slice(2).join(":"),
+    application_id: interaction.application_id ?? "",
+    interaction_token: interaction.token ?? "",
+  };
+  const resp = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/share.yml/dispatches`,
+    { method: "POST",
+      headers: { authorization: `Bearer ${env.GH_TOKEN}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "hockeymotion-discord-worker",
+        "content-type": "application/json" },
+      body: JSON.stringify({ ref: env.GH_REF || "main", inputs }) });
+  if (!resp.ok) {
+    const detail = (await resp.text()).slice(0, 200);
+    return { content: `❌ コピージョブの起動に失敗しました (GitHub API ${resp.status}) ${detail}` };
+  }
+  return { content: mode === "dm"
+    ? "📩 DMへコピー送信中です（数十秒かかります）…"
+    : `🌐 <#${env.SHARE_CHANNEL_ID}> へコピー共有中です（数十秒かかります）…` };
 }
 
 // ---- Admin panel ----
@@ -432,12 +436,12 @@ function handleComponent(env, interaction, ctx) {
       () => deletePrivateChannel(env, interaction));
   }
   if (id.startsWith("result:dm:")) {
-    return needToken(env) ?? deferredWork(ctx, interaction,
-      () => dmResult(env, interaction));
+    return deferredWork(ctx, interaction,
+      () => dispatchCopy(env, interaction, "dm"));
   }
   if (id.startsWith("result:share:")) {
-    return needToken(env) ?? deferredWork(ctx, interaction,
-      () => shareResult(env, interaction));
+    return deferredWork(ctx, interaction,
+      () => dispatchCopy(env, interaction, "share"));
   }
   if (id.startsWith("admin:")) {
     if (!isAdmin(env, interaction)) return ephemeral("管理者だけが使えます。");
