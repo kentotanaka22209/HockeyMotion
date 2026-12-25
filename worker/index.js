@@ -51,7 +51,7 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   skate_handling: ["stickhandling", "crossover", "forward_stride"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -115,9 +115,11 @@ function logEvent(event, fields = {}) {
 
 // Flatten interaction options into {name: value}; attachment options carry
 // an attachment id, resolved via data.resolved.attachments.
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 function parseOptions(interaction) {
   const opts = {};
   for (const opt of interaction.data?.options ?? []) {
+    if (typeof opt?.name !== "string" || UNSAFE_KEYS.has(opt.name)) continue;
     opts[opt.name] = opt.value;
   }
   const attachments = interaction.data?.resolved?.attachments ?? {};
@@ -387,6 +389,9 @@ const COMMAND_CHANNELS = {
   today: ["growth_log", "home", "private", "thread"],
   next: ["growth_log", "home", "private", "thread"],
   consistency: ["growth_log", "home", "private", "thread"],
+  forecast: ["growth_log", "home", "private", "thread"],
+  axis: ["growth_log", "home", "private", "thread"],
+  plan: ["growth_log", "home", "private", "thread"],
   admin: ["admin_panel"],
   // help / pro / quiz: ephemeral learning tools, allowed anywhere.
 };
@@ -943,7 +948,7 @@ function reportLines(entries, now = new Date()) {
     for (const e of w28) counts[e.technique]=(counts[e.technique]??0)+1;
     lines.push("種目: " + Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([t,c])=>`${TECH_LABELS[t]??t}×${c}`).join("、"));
   }
-  lines.push("次の一手: `/drill` で弱点メニュー → 撮って `/compare`。");
+  lines.push("次の一手: \`/drill\` で弱点メニュー → 撮って `/compare`。");
   return lines;
 }
 async function handleReport(env, interaction) {
@@ -1131,6 +1136,117 @@ async function handleConsistency(env, interaction) {
   else if(mine.length) mine=mine.filter(e=>e.technique===mine.at(-1).technique);
   return embedReply("📐 安定度", consistencyLines(mine).join("\n"), COLOR_BLUE, true);
 }
+
+// /forecast: least-squares trend over own scores for one technique.
+// Slope is points/day; forecast is capped 0..100 and labelled as a
+// rough estimate, never a promise. Needs >=4 points spanning >=3 days.
+function forecastLines(entries, target=null, now=new Date()) {
+  const rows=validEntries(entries).filter(e=>TECH_LABELS[e.technique]&&jstDay(e.ts))
+    .sort((a,b)=>String(a.ts).localeCompare(String(b.ts))).slice(-20);
+  if(rows.length<4) return ["同じ種目の記録が4本以上あると伸びの予測を出せます。"];
+  const t0=new Date(rows[0].ts).getTime();
+  const xs=rows.map(e=>(new Date(e.ts).getTime()-t0)/86400_000);
+  const ys=rows.map(e=>e.overall);
+  if(xs.at(-1)<3) return ["記録の期間が3日以上あると予測できます（今は短すぎて誤差が大きい）。"];
+  const n=xs.length, mx=xs.reduce((a,b)=>a+b,0)/n, my=ys.reduce((a,b)=>a+b,0)/n;
+  let num=0, den=0;
+  for(let i=0;i<n;i++){num+=(xs[i]-mx)*(ys[i]-my); den+=(xs[i]-mx)**2;}
+  const slope=den?num/den:0, intercept=my-slope*mx;
+  const lastX=(now.getTime()-t0)/86400_000;
+  const pred=d=>Math.max(0,Math.min(100,Math.round(intercept+slope*(lastX+d))));
+  const perWeek=slope*7;
+  const trend=perWeek>=1?"📈 上昇中":perWeek<=-1?"📉 下降中":"➡️ 横ばい";
+  const lines=[`**${TECH_LABELS[rows.at(-1).technique]}** 直近${n}本・${Math.round(xs.at(-1))}日間`,
+    `${trend}（週あたり ${perWeek>=0?"+":""}${perWeek.toFixed(1)}点ペース）`,
+    `予測（目安）: 1週間後 **${pred(7)}点** / 4週間後 **${pred(28)}点**（直近${ys.at(-1)}点）`];
+  const goal=Number.isFinite(target)?target:Math.min(100,Math.max(...ys)+5);
+  if(slope>0.05){
+    const days=Math.ceil((goal-(intercept+slope*lastX))/slope);
+    lines.push(days<=0?`🎯 目標${goal}点は予測上すでに到達圏です。`:
+      `🎯 目標${goal}点まで今のペースで約**${days}日**（${Math.ceil(days/7)}週間）`);
+  } else lines.push(`🎯 目標${goal}点へは今のペースでは届きません。弱点軸を \`/drill\` で変えよう。`);
+  lines.push("※ 直線近似の目安です。撮影条件や体調で大きくぶれます。");
+  return lines;
+}
+async function handleForecast(env, interaction) {
+  const { opts } = parseOptions(interaction);
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  let mine=(Array.isArray(entries)?entries:[])
+    .filter(e=>e&&e.user_id===userId(interaction)&&Number.isFinite(e.overall))
+    .sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
+  if(opts.drill) mine=mine.filter(e=>e.technique===opts.drill);
+  else if(mine.length) mine=mine.filter(e=>e.technique===mine.at(-1).technique);
+  return embedReply("🔮 スコア予測", forecastLines(mine, opts.target??null).join("\n"), COLOR_BLUE, true);
+}
+
+// /axis: 5-axis profile across all own records (recent 15). Bar is
+// 10 blocks; weakest/strongest called out with drill guidance.
+function axisLines(entries) {
+  const rows=validEntries(entries).filter(e=>e.axes&&typeof e.axes==="object")
+    .sort((a,b)=>String(a.ts).localeCompare(String(b.ts))).slice(-15);
+  const agg={};
+  for(const e of rows) for(const [ax,v] of Object.entries(e.axes))
+    if(AXIS_LABELS[ax]&&Number.isFinite(v)&&v>=0&&v<=100) (agg[ax]??=[]).push(v);
+  const stats=Object.entries(agg).filter(([,vs])=>vs.length)
+    .map(([ax,vs])=>[ax,vs.reduce((a,b)=>a+b,0)/vs.length,vs.length])
+    .sort((a,b)=>b[1]-a[1]);
+  if(!stats.length) return ["軸データのある記録がまだありません。まず `/analyze` で1本撮ろう。"];
+  const lines=[`直近${rows.length}本の5軸プロフィール`];
+  for(const [ax,avg,n] of stats){
+    const filled=Math.round(avg/10);
+    lines.push(`**${AXIS_LABELS[ax]}** ${"█".repeat(filled)}${"░".repeat(10-filled)} ${Math.round(avg)}点（${n}本）`);
+  }
+  const strong=stats[0], weak=stats.at(-1);
+  if(stats.length>1){
+    lines.push(`💪 強み: **${AXIS_LABELS[strong[0]]}** / 🎯 伸ばしどころ: **${AXIS_LABELS[weak[0]]}**（差${Math.round(strong[1]-weak[1])}点）`);
+    lines.push("弱点軸の練習は `/drill`、安定度は `/consistency` で確認。");
+  }
+  return lines;
+}
+async function handleAxis(env, interaction) {
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[])
+    .filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🕸️ 5軸プロフィール", axisLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /plan: 7-day practice plan from own history. Rotates techniques by
+// neglect (oldest last-practised first), inserts a rest/quiz day, and
+// pins the weakest recent axis as the week's theme. Derived only.
+function planLines(entries, now=new Date()) {
+  const valid=validEntries(entries).filter(e=>TECH_LABELS[e.technique]&&jstDay(e.ts))
+    .sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
+  const lastByTech={};
+  for(const e of valid) lastByTech[e.technique]=e.ts;
+  const techs=Object.keys(TECH_LABELS).sort((a,b)=>
+    String(lastByTech[a]??"").localeCompare(String(lastByTech[b]??"")));
+  const axes={};
+  for(const e of valid.slice(-10)) for(const [ax,v] of Object.entries(e.axes??{}))
+    if(AXIS_LABELS[ax]&&Number.isFinite(v)) (axes[ax]??=[]).push(v);
+  const weak=Object.entries(axes)
+    .map(([ax,vs])=>[ax,vs.reduce((a,b)=>a+b,0)/vs.length])
+    .sort((a,b)=>a[1]-b[1])[0];
+  const dow=["日","月","火","水","木","金","土"];
+  const lines=[];
+  if(weak) lines.push(`🎯 今週のテーマ軸: **${AXIS_LABELS[weak[0]]}**（直近平均${Math.round(weak[1])}点）`);
+  let ti=0;
+  for(let d=0;d<7;d++){
+    const day=new Date(now.getTime()+d*86400_000);
+    const label=`${day.getMonth()+1}/${day.getDate()}(${dow[day.getDay()]})`;
+    if(d===3){ lines.push(`${label}: 🧠 休養＋\`/quiz\` 3問＋過去動画見直し`); continue; }
+    const tech=techs[ti++%techs.length];
+    const last=lastByTech[tech]?`（前回 ${String(lastByTech[tech]).slice(0,10)}）`:"（未記録）";
+    lines.push(`${label}: 🎬 **${TECH_LABELS[tech]}** 10秒×3本 ${last}→ \`/analyze\``);
+  }
+  lines.push("各日1種目だけ。撮ったら `/compare`、週末に `/report` で振り返り。");
+  return lines;
+}
+async function handlePlan(env, interaction) {
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[])
+    .filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🗓️ 週間練習プラン", planLines(mine).join("\n"), COLOR_GREEN, true);
+}
 // /checklist: pre-shoot checklist by genre (anywhere, ephemeral).
 const SHOOT_CHECKLISTS = {
   skate: ["横〜斜め45度から全身（頭〜スケート靴）が入る距離", "カメラ固定・水平、ズームしすぎない", "10秒程度、同じ動作を3回以上"],
@@ -1227,7 +1343,7 @@ function handleHelp() {
         "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
         "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
         "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
-        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・`/drill` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/badge` 実績・`/voice` 音声メモ案内",
+        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/badge` 実績・`/voice` 音声メモ案内",
       ].join("\n\n") }],
     components: [
       { type: 1, components: [{
@@ -1852,7 +1968,10 @@ function modal(customId, title, fields) {
 function modalValues(interaction) {
   const out = {};
   for (const row of interaction.data?.components ?? [])
-    for (const c of row.components ?? []) out[c.custom_id] = c.value ?? "";
+    for (const c of row.components ?? []) {
+      if (typeof c?.custom_id !== "string" || UNSAFE_KEYS.has(c.custom_id)) continue;
+      out[c.custom_id] = c.value ?? "";
+    }
   return out;
 }
 const MANIFEST_PATH = "shared/pro_library/manifest.json";
@@ -1934,7 +2053,7 @@ function handleComponent(env, interaction, ctx) {
     const cat = interaction.data?.values?.[0] ?? "analyze";
     const texts = {
       analyze: "🎯 **動画解析**\n①🔒専用チャンネルを作る ②その中で `/analyze` に動画添付（必須は動画だけ） ③数分待つ。\nジャンル・比べる相手・利き手は任意。15秒程度・全身が大きく映る動画が精度◎。",
-      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分、`/goal` 目標までの差と到達目安、`/drill` 弱点軸メニュー、`/streak` 14日継続カレンダー、`/report` 7/28日レポート、`/today` 今日やること、`/next` 次に撮る1本、`/consistency` スコア安定度、`/badge` 実績バッジ、`/checklist` 撮影チェック（📈-growth-log）。",
+      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分、`/goal` 目標までの差と到達目安、\`/drill\` 弱点軸メニュー、`/streak` 14日継続カレンダー、`/report` 7/28日レポート、`/today` 今日やること、`/next` 次に撮る1本、`/consistency` スコア安定度、`/forecast` スコア予測、`/axis` 5軸プロフィール、`/plan` 週間プラン、`/badge` 実績バッジ、`/checklist` 撮影チェック（📈-growth-log）。",
       iq: "🧠 **IQ・試合**\n`/quiz` 戦術4択（どこでも可）、`/iq` YouTubeプロ試合の解説、`/match` 自分の試合クリップ分析（🧠-match-iqか専用チャンネル）。",
       voice: VOICE_GUIDE,
       share: "🌐 **共有**\n解析結果は専用チャンネル内だけ。結果下のボタンでDM送信・全体共有（確認ステップあり、実体コピーなので専用チャンネルを消しても残ります）。",
@@ -2137,7 +2256,7 @@ export default {
         user_id: userId(interaction) });
       const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency,
+               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan,
              }[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
@@ -2191,12 +2310,12 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
-  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
+  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
   dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature,
   isDiscordCdnUrl, isYoutubeUrl, checkDailyQuota, checkAnalyzeGate,
-  parseOptions, resolveProSelection, resolveDrill, setGenrePreference,
+  parseOptions, modalValues, resolveProSelection, resolveDrill, setGenrePreference,
   genreCache, checkChannelGate, channelKind, lookupChannelKind,
   dispatchReanalyze, dispatchProChange, CUSTOM_PRO_GUIDE };
