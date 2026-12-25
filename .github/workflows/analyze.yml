@@ -1,0 +1,148 @@
+name: Discord Analyze
+
+# Serverless bot backend: dispatched by the Cloudflare Worker
+# (worker/index.js) on each Discord slash command.
+# Secrets: DISCORD_TOKEN (required), GEMINI_API_KEY (optional, /iq /match).
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "analyze / iq / match"
+        required: true
+        type: string
+      video_url:
+        description: "Discord attachment CDN URL"
+        required: false
+        type: string
+        default: ""
+      filename:
+        description: "Attachment filename"
+        required: false
+        type: string
+        default: ""
+      youtube_url:
+        description: "YouTube URL for /iq"
+        required: false
+        type: string
+        default: ""
+      drill:
+        description: "Technique or auto"
+        required: false
+        type: string
+        default: ""
+      start:
+        description: "Start seconds"
+        required: false
+        type: string
+        default: ""
+      end:
+        description: "End seconds"
+        required: false
+        type: string
+        default: ""
+      focus:
+        description: "left / center / right"
+        required: false
+        type: string
+        default: ""
+      channel_id:
+        description: "Discord channel ID to post results"
+        required: false
+        type: string
+        default: ""
+      guild_id:
+        description: "Discord guild ID"
+        required: false
+        type: string
+        default: ""
+      application_id:
+        description: "Discord application ID"
+        required: false
+        type: string
+        default: ""
+      interaction_token:
+        description: "Discord interaction token (15 min validity)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# One analysis at a time; queue instead of cancelling.
+concurrency:
+  group: discord-analyze
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg and MediaPipe system libs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg fonts-noto-cjk libegl1 libgles2 libgl1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: bot/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r bot/requirements.txt
+
+      - name: Cache PoseLandmarker model
+        id: model-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/pose_landmarker_full.task
+          key: pose-landmarker-full-v1
+
+      - name: Download PoseLandmarker model
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o /tmp/pose_landmarker_full.task \
+            https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task
+
+      # History DB carried between runs via cache (best-effort;
+      # a cache miss just means no self-best comparison that run).
+      - name: Restore history DB
+        uses: actions/cache/restore@v4
+        with:
+          path: bot/data
+          key: bot-history-${{ github.run_id }}
+          restore-keys: |
+            bot-history-
+
+      - name: Run job
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          POSE_MODEL_PATH: /tmp/pose_landmarker_full.task
+          BOT_DATA_DIR: ${{ github.workspace }}/bot/data
+          JOB_COMMAND: ${{ inputs.command }}
+          JOB_VIDEO_URL: ${{ inputs.video_url }}
+          JOB_FILENAME: ${{ inputs.filename }}
+          JOB_YOUTUBE_URL: ${{ inputs.youtube_url }}
+          JOB_DRILL: ${{ inputs.drill }}
+          JOB_START: ${{ inputs.start }}
+          JOB_END: ${{ inputs.end }}
+          JOB_FOCUS: ${{ inputs.focus }}
+          JOB_CHANNEL_ID: ${{ inputs.channel_id }}
+          JOB_GUILD_ID: ${{ inputs.guild_id }}
+          JOB_APPLICATION_ID: ${{ inputs.application_id }}
+          JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
+        run: python bot/run_job.py
+
+      - name: Save history DB
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: bot/data
+          key: bot-history-${{ github.run_id }}
