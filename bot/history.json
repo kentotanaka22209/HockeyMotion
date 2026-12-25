@@ -21,6 +21,28 @@
     "quick_release_ms": 733.3
    },
    "message_url": "https://discord.com/channels/1585884257161711710/1585979647500230707/1585979652143583324"
+  },
+  {
+   "id": "78b20f1c60e6",
+   "genre": "handling",
+   "ts": "2026-12-25T11:34:15+00:00",
+   "technique": "stickhandling",
+   "overall": 98,
+   "axes": {
+    "stance": 100,
+    "rom_power": 100,
+    "vision": 97,
+    "tempo_release": 100,
+    "stability": 89
+   },
+   "summary": {
+    "look_up_ratio": 0.967,
+    "avg_knee_angle": 133.9,
+    "dribble_hz": 4.7,
+    "weight_transfer_vel": 1.7,
+    "quick_release_ms": 133.3
+   },
+   "message_url": "https://discord.com/channels/1585884257161711710/1585984014580453416/1585984018879615006"
   }
  ]
 }
