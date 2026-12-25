@@ -247,7 +247,9 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
             # rigid, so a stretched foot is a blade/ice snap. This
             # matters for edge/stride metrics anchored on the foot.
             ("l_ankle","l_heel"),("r_ankle","r_heel"),
-            ("l_ankle","l_foot"),("r_ankle","r_foot")]
+            ("l_ankle","l_foot"),("r_ankle","r_foot"),
+            # Heel-toe span is the rigid boot/blade length itself.
+            ("l_heel","l_foot"),("r_heel","r_foot")]
     for parent,child in _BONES:
         if parent not in pose_keys or child not in pose_keys or n<5:
             continue
