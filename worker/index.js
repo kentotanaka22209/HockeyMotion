@@ -15,6 +15,9 @@
 //   PRIVATE_CATEGORY_ID (var)    category for private analysis channels
 //   SHARE_CHANNEL_ID    (var)    channel for "share to everyone" posts
 //   ADMIN_USER_ID       (var)    admin Discord user id (default below)
+//   MAINTENANCE_MESSAGE (var)    if set, new analyses are refused with
+//                                this message (admin exempt); unset/empty
+//                                = normal operation. See wrangler.toml.
 
 const INTERACTION_PING = 1;
 const INTERACTION_COMMAND = 2;
@@ -274,6 +277,21 @@ function checkDailyQuota(env, interaction, now = new Date()) {
   return null;
 }
 
+// Emergency maintenance mode (no KV needed): set the Worker var
+// MAINTENANCE_MESSAGE to any text and new analyses (analyze/iq/match,
+// mirror/retry re-analysis) are refused ephemerally with that text.
+// Admin is exempt so recovery can be verified before reopening.
+// Instant commands (help/mystats/quiz/leaderboard/pro/pb) stay up.
+function maintenanceMessage(env) {
+  const msg = String(env.MAINTENANCE_MESSAGE ?? "").trim();
+  return msg || null;
+}
+function checkMaintenance(env, interaction) {
+  const msg = maintenanceMessage(env);
+  if (!msg || isAdmin(env, interaction)) return null;
+  return ephemeral(`🛠️ メンテナンス中です。\n${msg}`);
+}
+
 function checkAnalyzeGate(env, interaction) {
   const { opts, video } = parseOptions(interaction);
   if (video && !isDiscordCdnUrl(video.url)) {
@@ -360,12 +378,14 @@ async function handleLeaderboard(env, interaction) {
   const { opts } = parseOptions(interaction);
   let entries = [];
   try { entries = (await fetchHistory(env)).entries ?? []; } catch { /* none */ }
+  const settings = await fetchUserSettings(env);
   const techs = opts.drill ? [opts.drill] : Object.keys(TECH_LABELS);
   const lines = [];
   for (const tech of techs) {
     const bestByUser = new Map();
     for (const e of entries) {
       if (e.technique !== tech || !e.user_id) continue;
+      if (leaderboardOptedOut(settings, e.user_id)) continue;
       const cur = bestByUser.get(e.user_id);
       if (!cur || e.overall > cur.overall) bestByUser.set(e.user_id, e);
     }
@@ -424,6 +444,9 @@ function handleHelp() {
     flags: EPHEMERAL,
     embeds: [{ title: "🏒 HockeyMotion 使い方", color: COLOR_BLUE,
       description: [
+        "🌱 **はじめての人は3ステップ**: ①🔒プライベート解析を作る " +
+        "②動画を `/analyze` に添付（ジャンル指定で精度UP） " +
+        "③結果の「今週直す1点」を意識してもう1本。記録は `/mystats`。",
         "**解析**: プライベートチャンネルを作って `/analyze` に動画を添付。" +
         "ジャンル（スケート/ハンドリング等）指定で精度UP。結果は骨格動画・プロ比較・スコア・改善キュー。",
         "**結果ボタン**: 📩DMに送る / 🌐全体に共有 / 🔁L/R反転で再解析 / 📊成長グラフ",
@@ -446,6 +469,22 @@ function sparkline(scores) {
     Math.round((v - lo) / (hi - lo) * 7)]).join("");
 }
 
+function mystatsComponents(optedOut) {
+  return [actionRow(
+    button("mystats:toggle-leaderboard",
+      optedOut ? "🏆 ランキング掲載: OFF（ONにする）"
+               : "🏆 ランキング掲載: ON（OFFにする）",
+      optedOut ? 3 : 2),
+    button("mystats:delete", "🗑️ 自分の記録を全削除", 4))];
+}
+function mystatsReply(description, color, optedOut) {
+  return jsonResponse({ type: RESPONSE_MESSAGE, data: {
+    flags: EPHEMERAL,
+    embeds: [{ title: "📊 マイスタッツ", description, color }],
+    components: mystatsComponents(optedOut),
+  }});
+}
+
 async function handleMystats(env, interaction) {
   const uid = userId(interaction);
   let entries = [];
@@ -454,16 +493,23 @@ async function handleMystats(env, interaction) {
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
   const quizMine = (await fetchQuizScores(env))
     .filter(e => e.user_id === uid);
+  const optedOut = leaderboardOptedOut(await fetchUserSettings(env), uid);
+  const settingLine = `🏆 ランキング掲載: **${optedOut ? "OFF" : "ON"}**` +
+    "（下のボタンで切替・記録の全削除もできます）";
   const quizLine = quizMine.length
     ? `🧠 クイズ: ${quizMine.length}問・正解` +
       `${quizMine.filter(e => e.correct).length}問（正答率 ` +
       `${Math.round(quizMine.filter(e => e.correct).length / quizMine.length * 100)}%）`
     : null;
   if (!mine.length) {
-    return embedReply("📊 マイスタッツ",
-      "まだあなたの解析記録がありません。`/analyze` に動画を投げてみてください。" +
-      "（記録は解析した本人に紐付きます）" +
-      (quizLine ? `\n\n${quizLine}` : ""), COLOR_AMBER, true);
+    return mystatsReply(
+      "まだあなたの解析記録がありません。\n\n" +
+      "🌱 **はじめての3ステップ**\n" +
+      "1. `/help` のボタンで🔒プライベート解析チャンネルを作る\n" +
+      "2. そこで `/analyze` に動画を添付（ジャンル指定で精度UP）\n" +
+      "3. 結果の「今週直す1点」を意識してもう1本撮る" +
+      (quizLine ? `\n\n${quizLine}` : "") + `\n\n${settingLine}`,
+      COLOR_AMBER, optedOut);
   }
   const lines = [`解析数: **${mine.length}本**`];
   for (const tech of Object.keys(TECH_LABELS)) {
@@ -479,7 +525,8 @@ async function handleMystats(env, interaction) {
   const last = mine[mine.length - 1];
   lines.push(`最新: ${TECH_LABELS[last.technique] ?? last.technique} ${last.overall}点 (${String(last.ts).slice(0, 10)})`);
   if (quizLine) lines.push("", quizLine);
-  return embedReply("📊 マイスタッツ", lines.join("\n"), COLOR_GREEN, true);
+  lines.push("", settingLine);
+  return mystatsReply(lines.join("\n"), COLOR_GREEN, optedOut);
 }
 
 const QUIZ_SCORES_PATH = "bot/data/quiz_scores.json";
@@ -505,6 +552,44 @@ async function dispatchQuizScore(env, interaction, quizId, correct) {
         user_id: userId(interaction), quiz_id: quizId,
         correct: correct ? "true" : "false" } }) });
   if (!resp.ok) logEvent("quiz_score_dispatch_failed", { status: resp.status });
+}
+const USER_SETTINGS_PATH = "bot/data/user_settings.json";
+async function fetchUserSettings(env) {
+  try { return await fetchRepoJson(env, USER_SETTINGS_PATH); }
+  catch { return { users: {} }; } // no settings yet: everyone listed
+}
+function leaderboardOptedOut(settings, uid) {
+  return Boolean(settings?.users?.[String(uid)]?.leaderboard_opt_out);
+}
+// /mystats buttons run on Actions (user-data.yml + bot/user_data_job.py)
+// which updates bot/data/* and commits it back; the job edits this
+// deferred message when done (counts / new state).
+async function dispatchUserData(env, interaction, action, optOut) {
+  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
+  const inputs = {
+    action,
+    user_id: userId(interaction),
+    leaderboard_opt_out: optOut == null ? "" : String(optOut),
+    channel_id: interaction.channel_id ?? "",
+    application_id: interaction.application_id ?? "",
+    interaction_token: interaction.token ?? "",
+  };
+  const resp = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/user-data.yml/dispatches`,
+    { method: "POST",
+      headers: { authorization: `Bearer ${env.GH_TOKEN}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "hockeymotion-discord-worker",
+        "content-type": "application/json" },
+      body: JSON.stringify({ ref: env.GH_REF || "main", inputs }) });
+  if (!resp.ok) {
+    logEvent("user_data_dispatch_failed", { status: resp.status, action });
+    return { content: `❌ 設定ジョブの起動に失敗しました（GitHub API ${resp.status}）。時間をおいて試してください。` };
+  }
+  return { content: action === "delete_my_data"
+    ? "🗑️ あなたの記録を削除中です（数十秒かかります）…"
+    : "🏆 ランキング掲載の設定を更新中です（数十秒かかります）…" };
 }
 async function fetchQuiz(env) {
   return (await fetchRepoJson(env, "bot/quiz.json")).questions ?? [];
@@ -593,8 +678,10 @@ async function createPrivateChannel(env, interaction) {
     });
   await discordApi(env, "POST", `/channels/${channel.id}/messages`, {
     content: `<@${uid}> ここはあなただけの解析チャンネルです。\n` +
-      "`/analyze` に動画を添付すると、結果はこのチャンネルのスレッドに返ります。" +
-      "ジャンル（スケート/ハンドリング等）を指定すると精度が上がります。\n" +
+      "🌱 **はじめての3ステップ**\n" +
+      "1. `/analyze` に動画を添付（ジャンル指定で精度UP）\n" +
+      "2. 結果スレッドの骨格動画・スコア・「今週直す1点」を確認\n" +
+      "3. 意識してもう1本撮って再解析。推移は `/mystats`\n" +
       "終わったら下のボタンで削除できます。",
     components: [genreSelect(),
       actionRow(button("private:delete", "🗑️ このチャンネルを削除", 4))],
@@ -798,11 +885,18 @@ async function dispatchRetry(env, interaction) {
 
 // ---- Admin panel ----
 
-function adminPanel() {
+function adminPanel(env) {
+  const maintenance = maintenanceMessage(env);
   return jsonResponse({ type: RESPONSE_MESSAGE, data: {
     flags: EPHEMERAL,
     embeds: [{ title: "🛠️ 管理者パネル", color: COLOR_AMBER,
-      description: "プロ動画ライブラリと統計を管理します。" }],
+      description: "プロ動画ライブラリと統計を管理します。\n\n" +
+        (maintenance
+          ? `🛠️ **メンテナンスモード: ON**（新規解析を停止中、管理者は除外）\n` +
+            `表示文: ${maintenance}\n` +
+            "解除はWorker変数 `MAINTENANCE_MESSAGE` を空にする/削除して再デプロイ。"
+          : "✅ メンテナンスモード: OFF（通常稼働中）。" +
+            "止める時はWorker変数 `MAINTENANCE_MESSAGE` に案内文を設定。") }],
     components: [
       actionRow(
         button("admin:list", "🎬 プロ動画一覧"),
@@ -912,11 +1006,50 @@ function handleComponent(env, interaction, ctx) {
       env, interaction, "share",
       { channelId, messageId, entryRef: entryId }));
   }
+  if (id === "mystats:toggle-leaderboard") {
+    return deferredWork(ctx, interaction, async () => {
+      const uid = userId(interaction);
+      const next = !leaderboardOptedOut(await fetchUserSettings(env), uid);
+      return dispatchUserData(env, interaction, "set_leaderboard", next);
+    });
+  }
+  if (id === "mystats:delete") {
+    return (async () => {
+      const uid = userId(interaction);
+      let mine = 0, quiz = 0;
+      try {
+        mine = ((await fetchHistory(env)).entries ?? [])
+          .filter(e => e.user_id === uid).length;
+      } catch { /* counts are best-effort */ }
+      quiz = (await fetchQuizScores(env))
+        .filter(e => e.user_id === uid).length;
+      return jsonResponse({ type: RESPONSE_MESSAGE, data: {
+        flags: EPHEMERAL,
+        content: `🗑️ あなたの記録を全削除しますか？\n` +
+          `対象: 解析記録 ${mine}件・クイズ記録 ${quiz}件・失敗記録・設定。\n` +
+          "投稿済みのDiscordメッセージと週次バックアップ（最大8世代）は" +
+          "残ります。この操作は取り消せません。",
+        components: [actionRow(
+          button("mystats:delete-ok", "🗑️ 削除する", 4),
+          button("mystats:delete-cancel", "やめる", 2))],
+      }});
+    })();
+  }
+  if (id === "mystats:delete-cancel") {
+    return jsonResponse({ type: 7, data: {
+      content: "削除をやめました。", components: [] } });
+  }
+  if (id === "mystats:delete-ok") {
+    return deferredWork(ctx, interaction,
+      () => dispatchUserData(env, interaction, "delete_my_data", null));
+  }
   if (id.startsWith("result:retry:")) {
     const owner = id.split(":")[3];
     if (owner && owner !== userId(interaction) && !isAdmin(env, interaction)) {
       return ephemeral("この結果の所有者か管理者だけが使えます。");
     }
+    const maintenance = checkMaintenance(env, interaction);
+    if (maintenance) return maintenance;
     const quota = checkDailyQuota(env, interaction);
     if (quota) return quota;
     return deferredWork(ctx, interaction,
@@ -924,6 +1057,7 @@ function handleComponent(env, interaction, ctx) {
   }
   if (id.startsWith("result:mirror:")) {
     return (async () => await checkResultOwner(env, interaction) ??
+      checkMaintenance(env, interaction) ??
       deferredWork(ctx, interaction,
         () => dispatchMirror(env, interaction)))();
   }
@@ -1021,13 +1155,14 @@ export default {
     }
     if (interaction.type === INTERACTION_COMMAND &&
         interaction.data?.name === "admin") {
-      return isAdmin(env, interaction) ? adminPanel()
+      return isAdmin(env, interaction) ? adminPanel(env)
         : ephemeral("管理者だけが使えます。");
     }
     if (interaction.type === INTERACTION_COMMAND &&
         KNOWN_COMMANDS.has(interaction.data?.name)) {
       {
-        const gate = checkAnalyzeGate(env, interaction) ??
+        const gate = checkMaintenance(env, interaction) ??
+          checkAnalyzeGate(env, interaction) ??
           checkDailyQuota(env, interaction);
         if (gate) return gate;
       }
@@ -1043,7 +1178,9 @@ export default {
 };
 
 export const __test = { handleComponent, handleModal, checkResultOwner,
-  handleLeaderboard, handlePro, dispatchRetry,
+  handleLeaderboard, handlePro, dispatchRetry, dispatchUserData,
+  checkMaintenance, maintenanceMessage, adminPanel,
+  leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
   dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature,
   isDiscordCdnUrl, isYoutubeUrl, checkDailyQuota, checkAnalyzeGate };

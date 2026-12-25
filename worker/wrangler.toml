@@ -21,3 +21,10 @@ PRIVATE_CATEGORY_ID = "1585976694701957290"
 SHARE_CHANNEL_ID = "1585976716843814994"
 # Discord user id allowed to use /admin (server owner)
 ADMIN_USER_ID = "963912153482543164"
+
+# --- Emergency maintenance mode ---
+# Uncomment and set a message to stop new analyses (analyze/iq/match and
+# mirror/retry re-analysis) with an ephemeral notice; admin is exempt and
+# instant commands (help/mystats/quiz/leaderboard/pro/pb) stay up.
+# Remove/empty it and redeploy to reopen. /admin shows the current state.
+# MAINTENANCE_MESSAGE = "現在メンテナンス中です。しばらくお待ちください。"
