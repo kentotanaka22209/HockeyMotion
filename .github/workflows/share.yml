@@ -1,0 +1,82 @@
+name: Discord Share Copy
+
+# Dispatched by the Cloudflare Worker when a user presses
+# 「🌐 全体に共有」or「📩 DMに送る」. Copies the result message (embeds +
+# attachment files re-uploaded) so it survives deletion of the source
+# private channel. Secrets: DISCORD_TOKEN.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "share / dm"
+        required: true
+        type: string
+      source_channel_id:
+        description: "Channel/thread holding the result message"
+        required: true
+        type: string
+      source_message_id:
+        description: "Result message ID"
+        required: true
+        type: string
+      target_channel_id:
+        description: "Share destination channel ID (mode=share)"
+        required: false
+        type: string
+        default: ""
+      user_id:
+        description: "Requesting user ID (DM recipient / share attribution)"
+        required: false
+        type: string
+        default: ""
+      entry_ref:
+        description: "entryId:technique:score from the button"
+        required: false
+        type: string
+        default: ""
+      application_id:
+        description: "Discord application ID"
+        required: false
+        type: string
+        default: ""
+      interaction_token:
+        description: "Discord interaction token (15 min validity)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  share:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg (attachment compression fallback)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install requests
+        run: pip install "requests>=2.31"
+
+      - name: Copy result message
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          JOB_MODE: ${{ inputs.mode }}
+          JOB_SOURCE_CHANNEL_ID: ${{ inputs.source_channel_id }}
+          JOB_SOURCE_MESSAGE_ID: ${{ inputs.source_message_id }}
+          JOB_TARGET_CHANNEL_ID: ${{ inputs.target_channel_id }}
+          JOB_USER_ID: ${{ inputs.user_id }}
+          JOB_ENTRY_REF: ${{ inputs.entry_ref }}
+          JOB_APPLICATION_ID: ${{ inputs.application_id }}
+          JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
+        run: python bot/share_job.py
