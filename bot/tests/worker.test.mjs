@@ -1087,3 +1087,24 @@ test("balance shows technique mix and least", () => {
   const text=__test.balanceLines(rows).join("\n");
   assert.match(text,/クロスオーバー.*2本 \(100%\)/); assert.match(text,/一番少ない/);
 });
+
+test("momentum recent vs previous", () => {
+  const rows=[60,60,60,60,60,80,80,80,80,80].map((overall,i)=>({overall,ts:`2026-12-${String(i+1).padStart(2,"0")}T01:00:00Z`}));
+  const text=__test.momentumLines(rows).join("\n");
+  assert.match(text,/直近5本 平均\*\*80\.0点\*\*/); assert.match(text,/差 \*\*\+20\.0点\*\*/);
+  assert.match(__test.momentumLines([]).join("\n"),/まだありません/);
+});
+
+test("hour buckets by JST", () => {
+  const rows=[{overall:80,ts:"2026-12-26T01:00:00Z"},{overall:90,ts:"2026-12-26T02:00:00Z"}]; // JST 10,11
+  const text=__test.hourLines(rows).join("\n");
+  assert.match(text,/午前\(9-12時\).*2本 平均85\.0点/);
+  assert.match(__test.hourLines([]).join("\n"),/まだありません/);
+});
+
+test("focus weakest axis frequency", () => {
+  const rows=[{overall:80,weak_axis:"vision"},{overall:70,weak_axis:"vision"},{overall:90,weak_axis:"stance"}];
+  const text=__test.focusLines(rows).join("\n");
+  assert.match(text,/視野.*2本 \(67%\)/); assert.match(text,/最優先は\*\*視野\*\*/);
+});
+

@@ -1439,3 +1439,20 @@ class JerkSpikeTest(unittest.TestCase):
             raw.append({"l_wrist":[x,100.0,0.99]})
         out=accuracy.refine_poses(raw,keys,30.0)
         self.assertLess(abs(out[7]["l_wrist"][0]-(100+14)),20)
+
+class EdgeSpikeTest(unittest.TestCase):
+    def test_first_frame_snap_removed(self):
+        import accuracy
+        raw=[]
+        for i in range(15):
+            x=100.0+i*2
+            if i==0: x+=120
+            raw.append({"l_wrist":[x,100.0,0.99]})
+        out=accuracy.refine_poses(raw,["l_wrist"],30.0)
+        self.assertLess(abs(out[0]["l_wrist"][0]-100.0),25)
+
+class RedactMoreTest(unittest.TestCase):
+    def test_webhook_password_auth(self):
+        import security
+        out=security.redact("webhooks/123456/abcDEF123 password=hunter2 Authorization: Bot xyz")
+        self.assertNotIn("abcDEF123",out); self.assertNotIn("hunter2",out); self.assertNotIn("xyz",out)
