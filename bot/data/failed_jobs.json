@@ -16,6 +16,23 @@
     "hand": "",
     "mirror": false
    }
+  },
+  {
+   "id": "9ae4eae3b4b5",
+   "ts": "2026-12-25T13:04:08+00:00",
+   "user_id": "963912153482543164",
+   "command": "analyze",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586005311871909969/IMG_0665.mov?ex=6b2fba0c&is=6b2e688c&hm=a0d488219106bc328347e8c3f6ff3ec9e7817c9dc1c9db0ae1cecf6fbadb4ab4&",
+    "filename": "IMG_0665.mov",
+    "youtube_url": "",
+    "drill": "",
+    "start": "",
+    "end": "",
+    "focus": "",
+    "hand": "",
+    "mirror": false
+   }
   }
  ]
 }
