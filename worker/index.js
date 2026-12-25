@@ -51,7 +51,7 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   skate_handling: ["stickhandling", "crossover", "forward_stride"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export", "sessions", "peak", "volume", "recovery", "distribution", "weekday", "balance", "momentum", "hour", "focus", "grade", "records", "improve", "tags", "recent", "climb", "dormant", "synergy", "gap", "outlier", "range", "comeback", "plateau", "firstlast", "variety", "percentile", "efficiency", "heatmap", "volatility", "bestday", "axisgap", "depth", "weekend", "ceiling", "peakwindow", "rhythm", "weaktrend", "drought", "sessionbest", "techgap"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export", "sessions", "peak", "volume", "recovery", "distribution", "weekday", "balance", "momentum", "hour", "focus", "grade", "records", "improve", "tags", "recent", "climb", "dormant", "synergy", "gap", "outlier", "range", "comeback", "plateau", "firstlast", "variety", "percentile", "efficiency", "heatmap", "volatility", "bestday", "axisgap", "depth", "weekend", "ceiling", "peakwindow", "rhythm", "weaktrend", "drought", "sessionbest", "techgap", "quality", "coverage", "metrics", "genremix"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -450,6 +450,10 @@ const COMMAND_CHANNELS = {
   drought: ["growth_log", "home", "private", "thread"],
   sessionbest: ["growth_log", "home", "private", "thread"],
   techgap: ["growth_log", "home", "private", "thread"],
+  quality: ["growth_log", "home", "private", "thread"],
+  coverage: ["growth_log", "home", "private", "thread"],
+  metrics: ["growth_log", "home", "private", "thread"],
+  genremix: ["growth_log", "home", "private", "thread"],
   variety: ["growth_log", "home", "private", "thread"],
   firstlast: ["growth_log", "home", "private", "thread"],
   plateau: ["growth_log", "home", "private", "thread"],
@@ -2323,6 +2327,111 @@ async function handleTechgap(env, interaction){
   return embedReply("⚖️ 種目間ギャップ", techgapLines(mine).join("\n"), COLOR_BLUE, true);
 }
 
+
+// /quality: capture reliability mix + mean detection rate. Scores
+// from low-reliability clips are noisier, so a rising low share is
+// a filming problem to fix before reading score trends.
+function qualityLines(entries){
+  const rows=validEntries(entries);
+  if(rows.length<3) return ["記録が3本以上で撮影品質の内訳が見える（まず `/analyze`）。"];
+  const counts={"高":0,"中":0,"低":0};
+  let unknown=0; const rates=[];
+  for(const e of rows){
+    if(e.reliability in counts) counts[e.reliability]++; else unknown++;
+    const r=typeof e.detection_rate==="number"?e.detection_rate:NaN;
+    if(Number.isFinite(r)&&r>=0&&r<=1) rates.push(r);
+  }
+  const lines=[`信頼度: 高 **${counts["高"]}本** / 中 ${counts["中"]}本 / 低 ${counts["低"]}本`+
+    (unknown?` / 不明 ${unknown}本`:"")];
+  if(rates.length) lines.push(`骨格検出率 平均 **${(100*rates.reduce((a,b)=>a+b,0)/rates.length).toFixed(0)}%**（${rates.length}本）`);
+  const lowShare=counts["低"]/rows.length;
+  lines.push(lowShare>=0.3?"⚠️ 信頼度「低」が多い。全身が大きく入る距離・明るさ・横〜斜め45度を `/checklist` で確認。":
+    lowShare>0?"撮影条件はおおむね安定。低信頼度の本は点数の±を大きく見て。":
+               "撮影品質は安定してる。点数の推移をそのまま読める。");
+  return lines;
+}
+async function handleQuality(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🎥 撮影品質", qualityLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /coverage: share of clips where each axis reaches 70+. Averages
+// hide how often an axis is actually "there"; coverage shows it.
+function coverageLines(entries){
+  const rows=validEntries(entries).filter(e=>e.axes&&typeof e.axes==="object");
+  if(rows.length<5) return ["軸データのある記録が5本以上でカバー率が見える（まず `/analyze`）。"];
+  const stats=Object.entries(AXIS_LABELS).map(([axis,label])=>{
+    const vals=rows.map(e=>typeof e.axes[axis]==="number"?e.axes[axis]:NaN).filter(v=>Number.isFinite(v)&&v>=0&&v<=100);
+    const hit=vals.filter(v=>v>=70).length;
+    return {label,n:vals.length,rate:vals.length?hit/vals.length:0};
+  }).filter(x=>x.n>=5).sort((a,b)=>b.rate-a.rate);
+  if(!stats.length) return ["軸データがまだ足りない（まず `/analyze`）。"];
+  const lines=stats.map(x=>`${x.label}: 70点以上 **${Math.round(100*x.rate)}%**（${x.n}本）`);
+  const worst=stats.at(-1);
+  lines.push(worst.rate>=0.7?"全軸で安定して70点以上が出てる。次は天井上げ（`/ceiling`）。":
+    `一番出にくいのは **${worst.label}**。平均より「出る回数」を増やす意識で \`/drill\`。`);
+  return lines;
+}
+async function handleCoverage(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🧩 軸カバー率（70点以上）", coverageLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+
+// /metrics: raw form metrics (head-up, knee angle, dribble tempo)
+// first-half vs recent. Axis scores compress these; the raw trend
+// shows which physical quantity actually moved.
+const METRIC_LABELS={look_up_ratio:["ヘッドアップ率","%",100],
+  avg_knee_angle:["平均膝角","°",1],dribble_hz:["ドリブル頻度","Hz",1],
+  weight_transfer_vel:["体重移動速度","",1],quick_release_ms:["リリース時間","ms",1]};
+function metricsLines(entries){
+  const rows=validEntries(entries).filter(e=>e.summary&&typeof e.summary==="object")
+    .sort((a,b)=>new Date(a.ts)-new Date(b.ts));
+  if(rows.length<6) return ["指標データのある記録が6本以上で生指標の推移が見える（まず `/analyze`）。"];
+  const half=Math.floor(rows.length/2), lines=[];
+  for(const [key,[label,unit,scale]] of Object.entries(METRIC_LABELS)){
+    const vals=rows.map(e=>typeof e.summary[key]==="number"?e.summary[key]:NaN);
+    const early=vals.slice(0,half).filter(Number.isFinite);
+    const late=vals.slice(half).filter(Number.isFinite);
+    if(early.length<3||late.length<3) continue;
+    const avg=v=>v.reduce((a,b)=>a+b,0)/v.length*scale;
+    const a=avg(early), b=avg(late);
+    lines.push(`${label}: ${a.toFixed(scale===100?0:1)}${unit} → **${b.toFixed(scale===100?0:1)}${unit}**`);
+  }
+  if(!lines.length) return ["生指標がまだ足りない（まず `/analyze`）。"];
+  lines.push("膝角は小さいほど深い姿勢、リリース時間は短いほどクイック。軸の内訳は `/axis`。");
+  return lines;
+}
+async function handleMetrics(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("📐 生指標の推移", metricsLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
+// /genremix: what share of filming goes to each genre. Technique
+// balance (/balance) is finer; genre mix shows training intent.
+function genremixLines(entries){
+  const rows=validEntries(entries).filter(e=>typeof e.genre==="string"&&e.genre);
+  if(rows.length<5) return ["記録が5本以上でジャンル配分が見える（まず `/analyze`）。"];
+  const by={};
+  for(const e of rows){ (by[e.genre]??=[]).push(e.overall); }
+  const stats=Object.entries(by).map(([g,v])=>({g,n:v.length,
+    share:v.length/rows.length,avg:v.reduce((a,b)=>a+b,0)/v.length}))
+    .sort((a,b)=>b.n-a.n);
+  const lines=stats.map(x=>`${GENRE_LABELS[x.g]??x.g}: **${Math.round(100*x.share)}%**（${x.n}本・平均${x.avg.toFixed(1)}点）`);
+  const top=stats[0];
+  lines.push(top.share>=0.7?`「${GENRE_LABELS[top.g]??top.g}」に偏ってる。週1回は別ジャンルを混ぜると全体が伸びやすい。`:
+             "ジャンル配分はバランス取れてる。種目別の偏りは `/balance`。");
+  return lines;
+}
+async function handleGenremix(env, interaction){
+  let entries=[]; try{entries=(await fetchHistory(env)).entries??[]}catch{}
+  const mine=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.user_id===userId(interaction));
+  return embedReply("🎛️ ジャンル配分", genremixLines(mine).join("\n"), COLOR_BLUE, true);
+}
+
 // /checklist: pre-shoot checklist by genre (anywhere, ephemeral).
 const SHOOT_CHECKLISTS = {
   skate: ["横〜斜め45度から全身（頭〜スケート靴）が入る距離", "カメラ固定・水平、ズームしすぎない", "10秒程度、同じ動作を3回以上"],
@@ -2419,7 +2528,7 @@ function handleHelp() {
         "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
         "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
         "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
-        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/sessions` 日別セッション・`/peak` ピーク・`/volume` 練習量・`/recovery` 休み方・`/distribution` スコア分布・`/weekday` 曜日別・`/balance` 種目バランス・`/momentum` 勢い・`/hour` 時間帯別・`/focus` 弱点集中度・`/grade` グレード・`/records` 軸別記録・`/improve` 改善率・`/tags` タグ集計・`/recent` 直近10本・`/climb` ベスト更新履歴・`/dormant` ブランク種目・`/synergy` 軸の連動・`/gap` 撮影間隔・`/outlier` 外れ値・`/comeback` ブランク明け・`/range` スコア範囲・`/plateau` 停滞判定・`/firstlast` 初回→直近・`/variety` 種目の多様性・`/percentile` 自分の位置・`/efficiency` 伸びの効率・`/heatmap` 撮影ヒートマップ・`/volatility` 振れ幅・`/bestday` ベストデー・`/axisgap` 軸ギャップ・`/depth` セッション位置・`/weekend` 平日vs週末・`/ceiling` 天井と普段・`/peakwindow` ピーク期・`/rhythm` 撮影リズム・`/weaktrend` 弱点軸の推移・`/drought` ベスト更新からの日数・`/sessionbest` 日別ベスト・`/techgap` 種目間ギャップ・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
+        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/sessions` 日別セッション・`/peak` ピーク・`/volume` 練習量・`/recovery` 休み方・`/distribution` スコア分布・`/weekday` 曜日別・`/balance` 種目バランス・`/momentum` 勢い・`/hour` 時間帯別・`/focus` 弱点集中度・`/grade` グレード・`/records` 軸別記録・`/improve` 改善率・`/tags` タグ集計・`/recent` 直近10本・`/climb` ベスト更新履歴・`/dormant` ブランク種目・`/synergy` 軸の連動・`/gap` 撮影間隔・`/outlier` 外れ値・`/comeback` ブランク明け・`/range` スコア範囲・`/plateau` 停滞判定・`/firstlast` 初回→直近・`/variety` 種目の多様性・`/percentile` 自分の位置・`/efficiency` 伸びの効率・`/heatmap` 撮影ヒートマップ・`/volatility` 振れ幅・`/bestday` ベストデー・`/axisgap` 軸ギャップ・`/depth` セッション位置・`/weekend` 平日vs週末・`/ceiling` 天井と普段・`/peakwindow` ピーク期・`/rhythm` 撮影リズム・`/weaktrend` 弱点軸の推移・`/drought` ベスト更新からの日数・`/sessionbest` 日別ベスト・`/techgap` 種目間ギャップ・`/quality` 撮影品質・`/coverage` 軸カバー率・`/metrics` 生指標・`/genremix` ジャンル配分・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
       ].join("\n\n") }],
     components: [
       { type: 1, components: [{
@@ -3332,7 +3441,7 @@ export default {
         user_id: userId(interaction) });
       const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
                mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport, sessions: handleSessions, peak: handlePeak, volume: handleVolume, recovery: handleRecovery, distribution: handleDistribution, balance: handleBalance, weekday: handleWeekday, focus: handleFocus, hour: handleHour, momentum: handleMomentum, grade: handleGrade, records: handleRecords, improve: handleImprove, tags: handleTags, recent: handleRecent, synergy: handleSynergy, dormant: handleDormant, climb: handleClimb, gap: handleGap, outlier: handleOutlier, comeback: handleComeback, range: handleRange, plateau: handlePlateau, firstlast: handleFirstlast, variety: handleVariety, percentile: handlePercentile, efficiency: handleEfficiency, axisgap: handleAxisgap, bestday: handleBestday, volatility: handleVolatility, heatmap: handleHeatmap, depth: handleDepth, weekend: handleWeekend, ceiling: handleCeiling, peakwindow: handlePeakwindow, rhythm: handleRhythm, weaktrend: handleWeaktrend, drought: handleDrought, sessionbest: handleSessionbest, techgap: handleTechgap,
+               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport, sessions: handleSessions, peak: handlePeak, volume: handleVolume, recovery: handleRecovery, distribution: handleDistribution, balance: handleBalance, weekday: handleWeekday, focus: handleFocus, hour: handleHour, momentum: handleMomentum, grade: handleGrade, records: handleRecords, improve: handleImprove, tags: handleTags, recent: handleRecent, synergy: handleSynergy, dormant: handleDormant, climb: handleClimb, gap: handleGap, outlier: handleOutlier, comeback: handleComeback, range: handleRange, plateau: handlePlateau, firstlast: handleFirstlast, variety: handleVariety, percentile: handlePercentile, efficiency: handleEfficiency, axisgap: handleAxisgap, bestday: handleBestday, volatility: handleVolatility, heatmap: handleHeatmap, depth: handleDepth, weekend: handleWeekend, ceiling: handleCeiling, peakwindow: handlePeakwindow, rhythm: handleRhythm, weaktrend: handleWeaktrend, drought: handleDrought, sessionbest: handleSessionbest, techgap: handleTechgap, quality: handleQuality, coverage: handleCoverage, metrics: handleMetrics, genremix: handleGenremix,
              }[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
@@ -3386,7 +3495,7 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
-  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, handleWarmup, WARMUPS, handleSeason, seasonLines, handleMilestone, milestoneLines, handleCalendar, calendarLines, handleExport, exportLines, handleSessions, sessionLines, handlePeak, peakLines, handleVolume, volumeLines, handleRecovery, recoveryLines, handleDistribution, distributionLines, handleBalance, balanceLines, handleWeekday, weekdayLines, handleFocus, focusLines, handleHour, hourLines, handleMomentum, momentumLines, handleGrade, gradeLines, handleRecords, recordLines, handleImprove, improveLines, handleTags, tagLines, handleRecent, recentLines, handleSynergy, synergyLines, handleDormant, dormantLines, handleClimb, climbLines, handleGap, gapLines, handleOutlier, outlierLines, handleComeback, comebackLines, handleRange, rangeLines, handlePlateau, plateauLines, handleFirstlast, firstlastLines, handleVariety, varietyLines, handlePercentile, percentileLines, handleEfficiency, efficiencyLines, handleAxisgap, axisgapLines, handleBestday, bestdayLines, handleVolatility, volatilityLines, handleHeatmap, heatmapLines, handleDepth, depthLines, handleWeekend, weekendLines, handleCeiling, ceilingLines, handlePeakwindow, peakwindowLines, handleRhythm, rhythmLines, handleWeaktrend, weaktrendLines, handleDrought, droughtLines, handleSessionbest, sessionbestLines, handleTechgap, techgapLines, maxOf, minOf, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
+  handleLeaderboard, handleCompare, handleFind, entryHaystack, handleVoice, VOICE_GUIDE, handleGoal, goalLines, handleDrill, AXIS_DRILLS, handleStreak, streakLines, handleReport, reportLines, handleBadge, badgeLines, handleToday, todayLines, handleNext, nextLines, handleConsistency, consistencyLines, handleForecast, forecastLines, handleAxis, axisLines, handlePlan, planLines, handleWarmup, WARMUPS, handleSeason, seasonLines, handleMilestone, milestoneLines, handleCalendar, calendarLines, handleExport, exportLines, handleSessions, sessionLines, handlePeak, peakLines, handleVolume, volumeLines, handleRecovery, recoveryLines, handleDistribution, distributionLines, handleBalance, balanceLines, handleWeekday, weekdayLines, handleFocus, focusLines, handleHour, hourLines, handleMomentum, momentumLines, handleGrade, gradeLines, handleRecords, recordLines, handleImprove, improveLines, handleTags, tagLines, handleRecent, recentLines, handleSynergy, synergyLines, handleDormant, dormantLines, handleClimb, climbLines, handleGap, gapLines, handleOutlier, outlierLines, handleComeback, comebackLines, handleRange, rangeLines, handlePlateau, plateauLines, handleFirstlast, firstlastLines, handleVariety, varietyLines, handlePercentile, percentileLines, handleEfficiency, efficiencyLines, handleAxisgap, axisgapLines, handleBestday, bestdayLines, handleVolatility, volatilityLines, handleHeatmap, heatmapLines, handleDepth, depthLines, handleWeekend, weekendLines, handleCeiling, ceilingLines, handlePeakwindow, peakwindowLines, handleRhythm, rhythmLines, handleWeaktrend, weaktrendLines, handleDrought, droughtLines, handleSessionbest, sessionbestLines, handleTechgap, techgapLines, handleQuality, qualityLines, handleCoverage, coverageLines, handleMetrics, metricsLines, handleGenremix, genremixLines, maxOf, minOf, validEntries, handleChecklist, SHOOT_CHECKLISTS, embedReply, compareLines, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
