@@ -46,6 +46,11 @@ on:
         required: false
         type: string
         default: ""
+      hand:
+        description: "left / right (handedness)"
+        required: false
+        type: string
+        default: ""
       mirror:
         description: "true = L/R flip re-analysis"
         required: false
@@ -147,6 +152,7 @@ jobs:
           JOB_END: ${{ inputs.end }}
           JOB_FOCUS: ${{ inputs.focus }}
           JOB_MIRROR: ${{ inputs.mirror }}
+          JOB_HAND: ${{ inputs.hand }}
           JOB_CHANNEL_ID: ${{ inputs.channel_id }}
           JOB_GUILD_ID: ${{ inputs.guild_id }}
           JOB_USER_ID: ${{ inputs.user_id }}

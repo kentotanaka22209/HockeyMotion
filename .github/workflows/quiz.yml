@@ -1,0 +1,51 @@
+name: Discord Quiz Score
+
+# Lightweight job: dispatched by the Worker on each quiz answer to
+# append bot/data/quiz_scores.json and commit it back.
+
+on:
+  workflow_dispatch:
+    inputs:
+      user_id:
+        description: "Answering Discord user ID"
+        required: false
+        type: string
+        default: ""
+      quiz_id:
+        description: "Quiz question id"
+        required: true
+        type: string
+      correct:
+        description: "true / false"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write  # quiz_scores.json commit-back
+
+# Serialize with analyze/admin/weekly so data commit-backs never race.
+concurrency:
+  group: discord-data-write
+  cancel-in-progress: false
+
+jobs:
+  quiz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Record quiz answer
+        env:
+          JOB_USER_ID: ${{ inputs.user_id }}
+          JOB_QUIZ_ID: ${{ inputs.quiz_id }}
+          JOB_CORRECT: ${{ inputs.correct }}
+        run: python bot/quiz_job.py
+
+      - name: Commit quiz_scores.json (merge + rebase retry)
+        run: 'bash bot/commit_back.sh "chore(bot): append quiz score [skip ci]" bot/data/quiz_scores.json'
