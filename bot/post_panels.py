@@ -115,6 +115,7 @@ PANELS = {
         "・`/axis` — 5軸プロフィール\n"
         "・`/plan` — 7日間の練習プラン\n"
         "・`/season` — 月別サマリー ／ `/milestone` — 次の目標\n"
+        "・`/calendar` — 28日活動カレンダー ／ `/export` — 直近30本CSV\n"
         "・`/warmup` — 撮影前5分ウォームアップ\n"
         "・`/badge` — 実績バッジ\n"
         "・`/checklist` — 撮影前チェック（どこでも可）\n\n"

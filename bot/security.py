@@ -65,6 +65,9 @@ _URL_RE = re.compile(r"https?://\S+")
 _TOKEN_RE = re.compile(r"\b[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{20,}\b")
 _GH_TOKEN_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
 _BEARER_RE = re.compile(r"(?i)\b(Bot|Bearer)\s+[A-Za-z0-9._-]{16,}")
+# Google/Gemini API keys and generic key=... query params in errors.
+_GOOGLE_KEY_RE = re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b")
+_KEY_PARAM_RE = re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|token)=[^&\s]+")
 
 
 def redact(text) -> str:
@@ -72,6 +75,8 @@ def redact(text) -> str:
     s = _URL_RE.sub("[url]", str(text))
     s = _GH_TOKEN_RE.sub("[token]", s)
     s = _BEARER_RE.sub(r"\1 [token]", s)
+    s = _GOOGLE_KEY_RE.sub("[token]", s)
+    s = _KEY_PARAM_RE.sub(r"\1=[token]", s)
     return _TOKEN_RE.sub("[token]", s)
 
 

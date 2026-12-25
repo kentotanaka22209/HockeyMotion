@@ -282,6 +282,16 @@ COMMANDS = [
         "type": 1,
     },
     {
+        "name": "calendar",
+        "description": "直近28日の活動カレンダーを見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "export",
+        "description": "自分の直近30本をCSV形式で見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
         "type": 1,

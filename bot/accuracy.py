@@ -180,8 +180,28 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
             bad=dev>thresh
             if bad.any() and not bad.all():
                 xy[bad]=med[bad]
-                for i in range(n):
-                    filled[i][key]=[float(xy[i][0]),float(xy[i][1]),filled[i][key][2]]
+            # Two-frame plateau spikes survive a 5-frame median (the
+            # median itself is pulled). A 7-frame median catches them;
+            # only replace short runs (<=2) so sustained real motion
+            # (release/follow-through) is never flattened.
+            if n>=7:
+                med7=np.array([np.median(xy[max(0,i-3):i+4],axis=0)
+                               for i in range(n)])
+                dev7=np.linalg.norm(xy-med7,axis=1)
+                mad7=float(np.median(dev7))*1.4826
+                bad7=dev7>max(1.5*spike_floor,8.0*mad7)
+                i=0
+                while i<n:
+                    if not bad7[i]:
+                        i+=1; continue
+                    j=i
+                    while j<n and bad7[j]:
+                        j+=1
+                    if j-i<=2 and not bad7.all():
+                        xy[i:j]=med7[i:j]
+                    i=j
+            for i in range(n):
+                filled[i][key]=[float(xy[i][0]),float(xy[i][1]),filled[i][key][2]]
     # Zero-phase smoothing per key (positions only; visibility kept).
     # Confidence blend: keys seen poorly get a lower cutoff (stronger
     # smoothing) so jitter from half-trusted landmarks is damped more.
