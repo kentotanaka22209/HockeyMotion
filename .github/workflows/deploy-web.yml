@@ -3,6 +3,11 @@ name: Deploy Web PWA to GitHub Pages
 on:
   push:
     branches: [ main ]
+    paths:
+      - "web/**"
+      - "shared/**"
+      - "scripts/stage_web.sh"
+      - ".github/workflows/deploy-web.yml"
   workflow_dispatch:
 
 permissions:
@@ -17,6 +22,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -4,8 +4,16 @@ on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
+    paths:
+      - "ios/**"
+      - "shared/**"
+      - ".github/workflows/build-ios-ipa.yml"
   pull_request:
     branches: [ main ]
+    paths:
+      - "ios/**"
+      - "shared/**"
+      - ".github/workflows/build-ios-ipa.yml"
   workflow_dispatch:
 
 permissions:
