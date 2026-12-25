@@ -76,6 +76,10 @@ _PEM_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIV
 _WEBHOOK_RE = re.compile(r"webhooks/\d+/[A-Za-z0-9._-]+")
 _PASSWORD_RE = re.compile(r"(?i)\b(password|passwd|secret)\s*[:=]\s*\S+")
 _AUTH_RE = re.compile(r"(?i)\bauthorization\s*:\s*\S+(?:\s+\S+)?")
+_GITLAB_RE = re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b")
+_NPM_RE = re.compile(r"\bnpm_[A-Za-z0-9]{30,}\b")
+_PYPI_RE = re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}\b")
+_DSN_RE = re.compile(r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^\s]+")
 _COOKIE_RE = re.compile(r"(?i)\b(cookie|set-cookie)\s*:\s*[^\r\n]+")
 
 
@@ -91,6 +95,10 @@ def redact(text) -> str:
     s = _AWS_RE.sub("[token]", s)
     s = _SLACK_RE.sub("[token]", s)
     s = _PEM_RE.sub("[token]", s)
+    s = _GITLAB_RE.sub("[token]", s)
+    s = _NPM_RE.sub("[token]", s)
+    s = _PYPI_RE.sub("[token]", s)
+    s = _DSN_RE.sub("[token]", s)
     s = _COOKIE_RE.sub(r"\1: [token]", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)

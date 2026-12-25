@@ -228,6 +228,33 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                 if float(np.linalg.norm(xy[edge]-ref)) > max(1.5*spike_floor, 30.0):
                     xy[edge]=ref
                     filled[edge][key]=[float(ref[0]),float(ref[1]),filled[edge][key][2]]
+
+    # Bone-length consistency: segment lengths (upper arm, forearm,
+    # thigh, shin) are anatomically constant; a frame where one
+    # stretches >50% or shrinks >35% vs its median is a detection
+    # error (occlusion snap / identity swap). Pull the child joint
+    # toward the parent to the boundary, preserving direction.
+    _BONES=[("l_shoulder","l_elbow"),("r_shoulder","r_elbow"),
+            ("l_elbow","l_wrist"),("r_elbow","r_wrist"),
+            ("l_hip","l_knee"),("r_hip","r_knee"),
+            ("l_knee","l_ankle"),("r_knee","r_ankle")]
+    for parent,child in _BONES:
+        if parent not in pose_keys or child not in pose_keys or n<5:
+            continue
+        lens=[]
+        for i in range(n):
+            a=np.array(filled[i][parent][:2]); b=np.array(filled[i][child][:2])
+            lens.append(float(np.linalg.norm(b-a)))
+        med=float(np.median(lens))
+        if med<=1.0:
+            continue
+        for i in range(n):
+            if lens[i]>1.5*med or lens[i]<0.65*med:
+                a=np.array(filled[i][parent][:2]); b=np.array(filled[i][child][:2])
+                target=min(max(lens[i],0.65*med),1.5*med)
+                if lens[i]>1e-6:
+                    b=a+(b-a)*(target/lens[i])
+                    filled[i][child]=[float(b[0]),float(b[1]),filled[i][child][2]]
     # Velocity clamp: a landmark cannot teleport faster than a
     # body-scaled step per frame. Sustained fast motion (wrist in a
     # shot) gets a generous cap; torso keys are slow by anatomy.

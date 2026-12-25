@@ -328,6 +328,9 @@ COMMANDS = [
     },
     {"name": "momentum", "description": "直近の勢い（直近5本vs前5本・連続記録）", "type": 1},
     {"name": "hour", "description": "時間帯別の本数・平均（JST）", "type": 1},
+    {"name": "grade", "description": "グレード分布と次のグレードまで", "type": 1},
+    {"name": "records", "description": "5軸それぞれの自己記録", "type": 1},
+    {"name": "improve", "description": "最初5本vs直近5本の改善率", "type": 1},
     {"name": "focus", "description": "弱点軸の頻度（どこを直すか）", "type": 1},
     {
         "name": "voice",
