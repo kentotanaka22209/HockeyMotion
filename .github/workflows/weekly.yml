@@ -45,3 +45,8 @@ jobs:
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
         run: python bot/weekly.py --out-dir /tmp/weekly
+
+      - name: Cleanup stale private channels (warn first, delete next week)
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+        run: python bot/cleanup_private.py
