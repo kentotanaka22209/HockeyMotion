@@ -476,9 +476,37 @@ def _features(doc: Dict) -> np.ndarray:
         hip = 0.5 * (np.array(pn["l_hip"]) + np.array(pn["r_hip"]))
         sh = 0.5 * (np.array(pn["l_shoulder"]) + np.array(pn["r_shoulder"]))
         torso = float(np.linalg.norm(sh - hip)) or 1.0
-        rows.append([c for k in _FEATURE_KEYS
-                     for c in (np.array(pn[k]) - hip) / torso])
+        row = [c for k in _FEATURE_KEYS
+               for c in (np.array(pn[k]) - hip) / torso]
+        # Joint angles (camera-translation invariant): knee/elbow/hip
+        # flexion distinguishes stride depth and shot load better than
+        # raw positions alone. Scaled so ~60deg ~= 0.5 feature units.
+        for a, b, c in _ANGLE_TRIPLES:
+            # Older docs may lack elbows; neutral 180deg then.
+            row.append((_joint_angle(pn[a], pn[b], pn[c])
+                        if a in pn and b in pn and c in pn else 180.0)
+                       / 120.0)
+        rows.append(row)
     return np.array(rows, dtype=np.float64)
+
+
+_ANGLE_TRIPLES = [("l_hip", "l_knee", "l_ankle"),
+                  ("r_hip", "r_knee", "r_ankle"),
+                  ("l_shoulder", "l_elbow", "l_wrist"),
+                  ("r_shoulder", "r_elbow", "r_wrist"),
+                  ("l_shoulder", "l_hip", "l_knee"),
+                  ("r_shoulder", "r_hip", "r_knee")]
+
+
+def _joint_angle(a, b, c) -> float:
+    """Angle ABC in degrees (0-180); degenerate segments -> 180."""
+    v1 = np.array(a, dtype=float) - np.array(b, dtype=float)
+    v2 = np.array(c, dtype=float) - np.array(b, dtype=float)
+    n1, n2 = np.linalg.norm(v1), np.linalg.norm(v2)
+    if n1 == 0 or n2 == 0:
+        return 180.0
+    cos = float(np.clip(np.dot(v1, v2) / (n1 * n2), -1.0, 1.0))
+    return float(np.degrees(np.arccos(cos)))
 
 
 def dtw_align(mine: Dict, pro: Dict) -> Tuple[List[int], float]:
@@ -620,6 +648,9 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
     doc["meta"]["detection_rate"] = round(rate, 3)
     doc["meta"]["puck_detection_rate"] = (
         puck_track["rate"] if puck_track else None)
+    reliability = accuracy.reliability_grade(
+        rate, len(poses), puck_track["rate"] if puck_track else None)
+    doc["meta"]["reliability"] = reliability
     # Shooting mode: dedicated metrics when the user picked the
     # shooting genre or the clip classified as a shot.
     shooting = None
@@ -694,4 +725,27 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             "shooting": shooting, "puck_track": puck_track,
             "pro_mode": pro_mode, "pro_template": pro_template,
             "pro_label": pro_label, "pro_fallback": pro_fallback,
+            "reliability": reliability,
             "fps": fps, "duration_sec": round(len(poses) / fps, 1) if fps else None}
+
+
+def worst_frame(mine: Dict, pro: Dict, amap) -> int:
+    """Frame where mine diverges most from the DTW-matched pro frame.
+
+    Smoothed over a small window so a single detection glitch does not
+    win; edges are deprioritised (setup/finish poses differ naturally).
+    Returns 0 when there is nothing to compare.
+    """
+    if not mine.get("frames") or not pro.get("frames") or not amap:
+        return 0
+    a, b = _features(mine), _features(pro)
+    n = min(len(a), len(amap))
+    dist = np.array([float(np.linalg.norm(
+        a[i] - b[min(int(amap[i]), len(b) - 1)])) for i in range(n)])
+    if n >= 9:
+        kernel = np.ones(5) / 5
+        dist = np.convolve(dist, kernel, mode="same")
+    margin = max(1, n // 10)
+    core = dist[margin:n - margin] if n > 2 * margin else dist
+    offset = margin if n > 2 * margin else 0
+    return int(offset + int(np.argmax(core)))

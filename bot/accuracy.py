@@ -414,3 +414,26 @@ def shooting_text(metrics: Optional[Dict]) -> str:
     if err:
         parts[-1] += f"（±{err}%）" if parts else ""
     return "🥅 **シュート指標** " + " / ".join(parts) if parts else ""
+
+
+def reliability_grade(detection_rate: float, frame_count: int,
+                      puck_rate=None) -> Dict:
+    """Human-readable confidence in this analysis.
+
+    Score trust depends mostly on pose detection coverage and clip
+    length; puck tracking only matters for stick/puck metrics, so it
+    is reported but does not drag the grade down on its own.
+    Returns {grade: 高|中|低, label, note}.
+    """
+    rate = max(0.0, min(1.0, float(detection_rate or 0.0)))
+    frames = int(frame_count or 0)
+    if rate >= 0.9 and frames >= 60:
+        grade, note = "高", "骨格検出が安定しています"
+    elif rate >= 0.7 and frames >= 30:
+        grade, note = "中", "概ね信頼できます。全身が大きく映るとさらに安定します"
+    else:
+        grade, note = "低", "参考値です。全身が画面いっぱいに映る動画で再解析がおすすめ"
+    label = f"信頼度 {grade}"
+    if puck_rate is not None:
+        label += f"（パック追跡 {float(puck_rate):.0%}）"
+    return {"grade": grade, "label": label, "note": note}

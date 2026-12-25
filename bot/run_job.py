@@ -129,6 +129,9 @@ def capture_memo(result: Dict) -> str:
     """撮影条件メモ: detection rate / clip length / genre / hand."""
     parts = [f"検出率 {result['detection_rate']:.0%}"
              f"（{result['detected']}/{result['frame_count']}フレーム）"]
+    rel = result.get("reliability") or {}
+    if rel.get("label"):
+        parts.append(rel["label"])
     if result.get("duration_sec"):
         parts.append(f"尺 約{result['duration_sec']:.1f}秒")
     genre = result.get("genre") or "auto"
@@ -248,13 +251,7 @@ def low_detection_result(exc, filename: str, source: Optional[Dict] = None,
 
 def download(url: str, dst: Path) -> Path:
     import security
-    security.require_discord_cdn_url(url)  # SSRF guard: Discord CDN only
-    with requests.get(url, stream=True, timeout=300) as resp:
-        resp.raise_for_status()
-        with open(dst, "wb") as fh:
-            for chunk in resp.iter_content(1 << 20):
-                fh.write(chunk)
-    return dst
+    return security.download_capped(url, dst)  # CDN-only + size cap
 
 
 def safe_name(filename: str) -> str:
@@ -371,7 +368,8 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                      (out / "history.json" if args.dry_run else hist.DEFAULT_PATH))
     entries = hist.load(hist_path if not args.dry_run or os.environ.get("HISTORY_PATH")
                         else hist.DEFAULT_PATH)
-    prev_best = hist.best(entries, result["technique"])
+    prev_best = hist.best(entries, result["technique"],
+                          getattr(args, "user_id", "") or None)
     best = {"overall": prev_best["overall"]} if prev_best else None
     overlay = render.overlay_video(result, out / "overlay.mp4")
     compare = render.compare_video(result, out / "compare.mp4")
@@ -555,14 +553,14 @@ def main(argv=None) -> int:
                 try:
                     post_message(args.channel_id, "", embeds=[{
                         "title": "❌ 解析に失敗しました",
-                        "description": _sec.redact(exc)[:1000]
+                        "description": _sec.humanize_error(exc)
                         + ("\n\n下のボタンで同じ動画を再試行できます。"
                            if components else ""),
                         "color": COLOR_RED}], components=components)
                 except Exception as post_exc:
                     print(f"error post failed: {_sec.redact(post_exc)}", file=sys.stderr)
             edit_original(args.application_id, args.interaction_token,
-                          f"❌ 失敗しました: {_sec.redact(exc)[:300]}", args.channel_id)
+                          f"❌ {_sec.humanize_error(exc)}", args.channel_id)
             Path(os.environ.get("HM_NOTIFIED_FILE", "/tmp/hm_notified")).write_text("1")
         return 1
     summary = {"command": args.command, "out_dir": str(out),

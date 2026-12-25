@@ -58,13 +58,7 @@ def fetch_message(channel_id: str, message_id: str) -> Dict:
 
 def download(url: str, dst: Path) -> Path:
     import security
-    security.require_discord_cdn_url(url)
-    with requests.get(url, stream=True, timeout=300) as resp:
-        resp.raise_for_status()
-        with open(dst, "wb") as fh:
-            for chunk in resp.iter_content(1 << 20):
-                fh.write(chunk)
-    return dst
+    return security.download_capped(url, dst)  # CDN-only + size cap
 
 
 def compress_video(src: Path, dst: Path) -> bool:

@@ -20,6 +20,7 @@ YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com",
                  "music.youtube.com", "youtu.be", "www.youtu.be",
                  "youtube-nocookie.com", "www.youtube-nocookie.com"}
 MAX_VIDEO_SEC = 60.0
+MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024  # matches Worker MAX_VIDEO_BYTES
 
 
 def _host(url: str) -> str:
@@ -56,12 +57,49 @@ def require_youtube_url(url: str) -> str:
 
 _URL_RE = re.compile(r"https?://\S+")
 _TOKEN_RE = re.compile(r"\b[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{20,}\b")
+_GH_TOKEN_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
+_BEARER_RE = re.compile(r"(?i)\b(Bot|Bearer)\s+[A-Za-z0-9._-]{16,}")
 
 
 def redact(text) -> str:
     """Scrub URLs and token-shaped strings from log/error text."""
     s = _URL_RE.sub("[url]", str(text))
+    s = _GH_TOKEN_RE.sub("[token]", s)
+    s = _BEARER_RE.sub(r"\1 [token]", s)
     return _TOKEN_RE.sub("[token]", s)
+
+
+def download_capped(url: str, dst: Path, max_bytes: int = MAX_DOWNLOAD_BYTES,
+                    timeout: int = 300) -> Path:
+    """Stream a Discord-CDN URL to dst, aborting past max_bytes.
+
+    The Worker already rejects >100MB attachments, but the job must not
+    trust that alone: a swapped/expired CDN object or a direct dispatch
+    could otherwise fill the runner disk. Partial files are removed.
+    """
+    import requests
+    require_discord_cdn_url(url)
+    dst = Path(dst)
+    try:
+        with requests.get(url, stream=True, timeout=timeout) as resp:
+            resp.raise_for_status()
+            declared = resp.headers.get("Content-Length")
+            if declared and declared.isdigit() and int(declared) > max_bytes:
+                raise ValueError(
+                    f"動画が大きすぎます（{int(declared)//(1024*1024)}MB > "
+                    f"{max_bytes//(1024*1024)}MB）。短く切り取って送ってください。")
+            total = 0
+            with open(dst, "wb") as fh:
+                for chunk in resp.iter_content(1 << 20):
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError(
+                            "動画が大きすぎます。短く切り取って送ってください。")
+                    fh.write(chunk)
+    except BaseException:
+        dst.unlink(missing_ok=True)
+        raise
+    return dst
 
 
 def probe_duration_sec(path: Path):
@@ -90,3 +128,32 @@ def check_duration(path: Path, max_sec: float = MAX_VIDEO_SEC):
             "15秒程度のクリップに切り取ってから送ってください"
             "（start/end指定でも可）。")
     return dur
+
+
+def humanize_error(exc) -> str:
+    """Map raw exceptions to a short, actionable Japanese message.
+
+    Known user-fixable causes get concrete advice; anything else is a
+    generic retry message (details stay in Actions logs, redacted).
+    """
+    text = str(exc)
+    low = text.lower()
+    if "長すぎ" in text or "大きすぎ" in text or "許可されていません" in text:
+        return text  # already user-facing
+    if "404" in text or "not found" in low:
+        return ("動画のリンク期限が切れている可能性があります。"
+                "動画をもう一度添付して `/analyze` してください。")
+    if "timed out" in low or "timeout" in low or "connection" in low:
+        return ("通信が不安定で処理が止まりました。"
+                "少し待って🔁再試行ボタン、または再アップロードしてください。")
+    if "ffmpeg" in low or "invalid data" in low or "moov" in low:
+        return ("動画形式を読み取れませんでした。"
+                "mp4/movで15秒程度に切り取って送り直してください。")
+    if "mediapipe" in low or "landmarker" in low or "libegl" in low:
+        return ("解析エンジンの起動に失敗しました（サーバー側の問題）。"
+                "時間をおいて再試行してください。")
+    if "429" in text or "rate" in low:
+        return "混み合っています。数分待って再試行してください。"
+    return ("解析中に予期しないエラーが起きました。"
+            "🔁再試行ボタンで同じ動画をもう一度試せます。"
+            "繰り返す場合は動画を短くして送り直してください。")

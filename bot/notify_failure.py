@@ -67,7 +67,7 @@ def main() -> int:
                           headers={"Authorization": auth},
                           json={"embeds": [{
                               "title": f"❌ {label}に失敗しました",
-                              "description": "GitHub Actionsの実行ログを確認してください。"
+                              "description": "サーバー側で処理が止まりました。少し待って再試行してください（詳細は管理者がログで確認できます）。"
                               + ("\n\n下のボタンで同じ動画を再試行できます。"
                                  if components else ""),
                               "color": COLOR_RED}],

@@ -56,6 +56,10 @@ def make_entry(doc: Dict, message_url: Optional[str] = None,
         "pro_mode": (doc.get("comparison") or {}).get("pro_mode"),
         "pro_id": (doc.get("comparison") or {}).get("pro_id"),
         "pro_label": (doc.get("comparison") or {}).get("pro_label"),
+        # Capture reliability: low-grade scores stay in personal
+        # history but are excluded from the shared leaderboard.
+        "reliability": (doc["meta"].get("reliability") or {}).get("grade"),
+        "detection_rate": doc["meta"].get("detection_rate"),
         "message_url": message_url,
         "user_id": user_id or None,
         # Source clip info so the 🔁 L/R mirror button can re-analyze.
@@ -65,8 +69,13 @@ def make_entry(doc: Dict, message_url: Optional[str] = None,
     }
 
 
-def best(entries: List[Dict], technique: str) -> Optional[Dict]:
-    rows = [e for e in entries if e["technique"] == technique]
+def best(entries: List[Dict], technique: str,
+         user_id: Optional[str] = None) -> Optional[Dict]:
+    """Best entry for a technique. With user_id, only that user's own
+    records count (personal best must not be another user's score);
+    entries without user_id are legacy and excluded then."""
+    rows = [e for e in entries if e["technique"] == technique
+            and (user_id is None or e.get("user_id") == user_id)]
     return max(rows, key=lambda e: e["overall"]) if rows else None
 
 

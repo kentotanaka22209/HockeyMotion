@@ -424,6 +424,15 @@ def keyframe_sheet(result: Dict, dst: Path) -> Path:
             if len(picks) == 3:
                 break
     picks = sorted(picks[:3])
+    if pro:
+        # 4th column: the moment mine diverges most from the pro.
+        try:
+            import pipeline as _pl
+            wf = _pl.worst_frame(doc, pro, amap)
+            if all(abs(wf - p[0]) > 10 for p in picks):
+                picks.append((wf, "⚠️ 要改善（最大ズレ）"))
+        except Exception:
+            pass
     # 260px rows keep 16:9 clips from drowning in letterbox bars.
     cell_w, cell_h, label_h = 420, 260, 54
     rows = 2 if pro else 1  # pro unregistered: mine-only sheet
