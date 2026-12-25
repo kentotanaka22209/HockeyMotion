@@ -202,6 +202,20 @@ COMMANDS = [
         "type": 1,
     },
     {
+        "name": "report",
+        "description": "直近7/28日の自分のレポートを見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "checklist",
+        "description": "撮影前チェックリスト（ジャンル別・どこでも可）",
+        "type": 1,
+        "options": [
+            {"name": "genre", "description": "【任意】動きの種類。省略で共通",
+             "type": 3, "required": False, "choices": GENRE_CHOICES},
+        ],
+    },
+    {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
         "type": 1,
