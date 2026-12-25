@@ -926,3 +926,126 @@ class ProSelectionUxTest(unittest.TestCase):
             self.assertLessEqual(len(cmd["description"]), 100)
             for o in cmd.get("options", []):
                 self.assertLessEqual(len(o["description"]), 100)
+
+
+class DownloadCapTest(unittest.TestCase):
+    def _fake_resp(self, chunks, headers=None):
+        resp = mock.MagicMock()
+        resp.__enter__.return_value = resp
+        resp.headers = headers or {}
+        resp.iter_content.return_value = iter(chunks)
+        resp.raise_for_status.return_value = None
+        return resp
+
+    def test_download_capped_ok(self):
+        import tempfile
+        import security
+        with tempfile.TemporaryDirectory() as td:
+            dst = Path(td) / "v.mp4"
+            with mock.patch("requests.get",
+                            return_value=self._fake_resp([b"ab", b"cd"])):
+                security.download_capped(
+                    "https://cdn.discordapp.com/a/v.mp4", dst, max_bytes=10)
+            self.assertEqual(dst.read_bytes(), b"abcd")
+
+    def test_download_capped_aborts_and_removes_partial(self):
+        import tempfile
+        import security
+        with tempfile.TemporaryDirectory() as td:
+            dst = Path(td) / "v.mp4"
+            with mock.patch("requests.get",
+                            return_value=self._fake_resp([b"12345", b"67890"])):
+                with self.assertRaises(ValueError):
+                    security.download_capped(
+                        "https://cdn.discordapp.com/a/v.mp4", dst, max_bytes=8)
+            self.assertFalse(dst.exists())
+
+    def test_download_capped_rejects_declared_oversize(self):
+        import tempfile
+        import security
+        with tempfile.TemporaryDirectory() as td:
+            dst = Path(td) / "v.mp4"
+            with mock.patch("requests.get", return_value=self._fake_resp(
+                    [b"x"], {"Content-Length": "999999999"})):
+                with self.assertRaises(ValueError):
+                    security.download_capped(
+                        "https://cdn.discordapp.com/a/v.mp4", dst, max_bytes=8)
+            self.assertFalse(dst.exists())
+
+    def test_redact_github_and_bearer_tokens(self):
+        import security
+        out = security.redact(
+            "ghp_" + "A" * 36 + " Bot abcdefghijklmnopqrstuvwxyz.123456")
+        self.assertNotIn("ghp_", out)
+        self.assertNotIn("abcdefghijklmnopqrstuvwxyz", out)
+
+
+class ReliabilityGradeTest(unittest.TestCase):
+    def test_grades(self):
+        import accuracy
+        self.assertEqual(accuracy.reliability_grade(0.99, 165)["grade"], "高")
+        self.assertEqual(accuracy.reliability_grade(0.8, 90)["grade"], "中")
+        self.assertEqual(accuracy.reliability_grade(0.5, 165)["grade"], "低")
+        self.assertEqual(accuracy.reliability_grade(0.99, 10)["grade"], "低")
+        self.assertIn("パック追跡 42%",
+                      accuracy.reliability_grade(0.99, 165, 0.42)["label"])
+
+
+class JointAngleDtwTest(unittest.TestCase):
+    def test_joint_angle(self):
+        import pipeline
+        self.assertAlmostEqual(
+            pipeline._joint_angle([0, 1], [0, 0], [1, 0]), 90.0)
+        self.assertAlmostEqual(
+            pipeline._joint_angle([0, 1], [0, 0], [0, -1]), 180.0)
+        self.assertEqual(pipeline._joint_angle([0, 0], [0, 0], [1, 0]), 180.0)
+
+    def test_features_include_angles(self):
+        import pipeline
+        keys = pipeline._FEATURE_KEYS + ["l_elbow", "r_elbow"]
+        frame = {"pose_norm": {k: [0.1 * i, 0.2] for i, k in enumerate(keys)}}
+        feats = pipeline._features({"frames": [frame, frame]})
+        self.assertEqual(feats.shape[1],
+                         len(pipeline._FEATURE_KEYS) * 2 + 6)
+
+
+class WorstFrameTest(unittest.TestCase):
+    def test_worst_frame_finds_divergence(self):
+        import pipeline
+        keys = pipeline._FEATURE_KEYS + ["l_elbow", "r_elbow"]
+        def doc(shift_at=None):
+            frames = []
+            for i in range(50):
+                pn = {k: [0.05 * j, 0.1 * j] for j, k in enumerate(keys)}
+                if shift_at is not None and abs(i - shift_at) <= 2:
+                    pn["l_wrist"] = [2.0, 2.0]
+                    pn["r_wrist"] = [-2.0, 2.0]
+                frames.append({"pose_norm": pn})
+            return {"frames": frames}
+        wf = pipeline.worst_frame(doc(25), doc(), list(range(50)))
+        self.assertLessEqual(abs(wf - 25), 3)
+        self.assertEqual(pipeline.worst_frame({"frames": []}, doc(), []), 0)
+
+
+class HumanizeErrorTest(unittest.TestCase):
+    def test_messages(self):
+        import security
+        self.assertIn("期限", security.humanize_error(Exception("404 Not Found")))
+        self.assertIn("通信", security.humanize_error(Exception("Read timed out")))
+        self.assertIn("形式", security.humanize_error(Exception("ffmpeg invalid data")))
+        self.assertIn("再試行", security.humanize_error(Exception("boom")))
+        self.assertNotIn("boom", security.humanize_error(Exception("boom")))
+
+
+class PersonalBestScopeTest(unittest.TestCase):
+    def test_best_scoped_to_user(self):
+        import history
+        entries = [
+            {"technique": "stickhandling", "overall": 99, "user_id": "other"},
+            {"technique": "stickhandling", "overall": 80, "user_id": "me"},
+            {"technique": "stickhandling", "overall": 95, "user_id": None},
+        ]
+        self.assertEqual(
+            history.best(entries, "stickhandling", "me")["overall"], 80)
+        self.assertEqual(
+            history.best(entries, "stickhandling")["overall"], 99)

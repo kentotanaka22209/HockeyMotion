@@ -119,7 +119,7 @@ test("signed PING passes, bad signature is 401", async () => {
   const raw = new Uint8Array(
     await crypto.subtle.exportKey("raw", kp.publicKey));
   const pubHex = [...raw].map(b => b.toString(16).padStart(2, "0")).join("");
-  const ts = "1700000000";
+  const ts = String(Math.floor(Date.now() / 1000));
   const payload = JSON.stringify({ type: 1 });
   const sig = new Uint8Array(await crypto.subtle.sign(
     { name: "Ed25519" }, kp.privateKey,
@@ -152,8 +152,10 @@ test("help is ephemeral with buttons", async () => {
   const resp = await __test.handleHelp(ENV, command("help"));
   const data = await body(resp);
   assert.equal(data.data.flags, 64);
-  const ids = data.data.components[0].components.map(c => c.custom_id);
-  assert.deepEqual(ids, ["panel:private", "help:pro", "help:pb", "help:quiz"]);
+  const ids = data.data.components.flatMap(r =>
+    r.components.map(c => c.custom_id));
+  assert.deepEqual(ids, ["help:category", "panel:private", "help:pro",
+                         "help:pb", "help:quiz"]);
   const desc = data.data.embeds[0].description;
   assert.match(desc, /3ステップ/);
   assert.match(desc, /必須は動画だけ/);
@@ -325,7 +327,7 @@ test("/pro genre filter narrows by technique set and custom genre", async () => 
 
 test("retry button re-dispatches failed source for owner only", async () => {
   const calls = mockFetch((url) => url.includes("failed_jobs.json")
-    ? { json: { entries: [{ id: "fail1", user_id: "owner1",
+    ? { json: { entries: [{ id: "fail1", user_id: "retryowner",
         command: "analyze",
         source: { video_url: "https://cdn.discordapp.com/attachments/1/2/v.mp4",
                   filename: "v.mp4", drill: "skate", focus: "left",
@@ -333,7 +335,7 @@ test("retry button re-dispatches failed source for owner only", async () => {
     : {});
   const c = ctx();
   const resp = await __test.handleComponent(ENV,
-    interaction("result:retry:fail1:owner1"), c);
+    interaction("result:retry:fail1:retryowner", "retryowner"), c);
   assert.equal((await body(resp)).type, 5); // deferred
   await Promise.all(c.pending);
   const dispatch = calls.find(x => x.url.includes("analyze.yml"));
@@ -491,7 +493,7 @@ test("maintenance mode refuses signed /analyze before dispatch", async () => {
     token: "tok", channel_id: "chan1", guild_id: "guild1",
     member: { user: { id: "owner1" } },
     data: { name: "analyze", options: [] } });
-  const ts = "1700000000";
+  const ts = String(Math.floor(Date.now() / 1000));
   const sig = new Uint8Array(await crypto.subtle.sign(
     { name: "Ed25519" }, kp.privateKey,
     new TextEncoder().encode(ts + payload)));
@@ -624,7 +626,7 @@ test("pro selection gate: custom needs pro_video, template needs choice", async 
 
 test("result pro select re-analyzes with chosen template; custom guides", async () => {
   const calls = mockFetch((url) => url.includes("history.json")
-    ? { json: { entries: [{ id: "entry1", user_id: "owner1",
+    ? { json: { entries: [{ id: "entry1", user_id: "proowner",
         source: { video_url: "https://cdn.discordapp.com/attachments/1/2/v.mp4",
                   filename: "v.mp4", drill: "handling", focus: "center",
                   pro_mode: "custom",
@@ -633,7 +635,7 @@ test("result pro select re-analyzes with chosen template; custom guides", async 
     : {});
   const c = ctx();
   const resp = await __test.handleComponent(ENV,
-    interaction("result:pro:entry1:owner1", "owner1",
+    interaction("result:pro:entry1:proowner", "proowner",
       { values: ["template:pro_handling_front"] }), c);
   assert.equal((await body(resp)).type, 5);
   await Promise.all(c.pending);
@@ -648,7 +650,7 @@ test("result pro select re-analyzes with chosen template; custom guides", async 
   // custom choice / button: guidance, no dispatch
   const before = calls.length;
   const guide = await body(await __test.handleComponent(ENV,
-    interaction("result:pro:entry1:owner1", "owner1", { values: ["custom"] }),
+    interaction("result:pro:entry1:proowner", "proowner", { values: ["custom"] }),
     ctx()));
   assert.match(guide.data.content, /pro_mode/);
   assert.match(guide.data.content, /pro_video/);
@@ -712,4 +714,30 @@ test("verify button explains missing VERIFIED_ROLE_ID and 403", async () => {
   await Promise.all(c.pending);
   edit = calls.find(x => x.url.includes("/messages/@original"));
   assert.match(JSON.parse(edit.opts.body).content, /ロールの管理/);
+});
+
+test("checkTimeRange rejects bad ranges, accepts good ones", async () => {
+  assert.equal(__test.checkTimeRange({}), null);
+  assert.equal(__test.checkTimeRange({ start: 2, end: 12 }), null);
+  const content = async (opts) =>
+    (await __test.checkTimeRange(opts).json()).data.content;
+  assert.match(await content({ start: -1 }), /0〜3600/);
+  assert.match(await content({ start: 10, end: 5 }), /end は start より後/);
+  assert.match(await content({ start: 0, end: 120 }), /60秒以内/);
+});
+
+test("/pb shows only own records (no other users' links)", async () => {
+  mockFetch((url) => url.includes("history.json") ? { json: { entries: [
+    { technique: "stickhandling", overall: 99, user_id: "someone-else",
+      ts: "2026-12-25", message_url: "https://discord.com/channels/secret" },
+    { technique: "stickhandling", overall: 80, user_id: "owner1",
+      ts: "2026-12-25", message_url: "https://discord.com/channels/mine" },
+  ] } } : {});
+  const inter = { data: { name: "pb", options: [] },
+    member: { user: { id: "owner1" } } };
+  const resp = await __test.handlePb(ENV, inter);
+  const text = JSON.stringify(await resp.json());
+  assert.ok(text.includes("80点"));
+  assert.ok(!text.includes("99点"));
+  assert.ok(!text.includes("secret"));
 });
