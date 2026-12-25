@@ -70,6 +70,11 @@ async function verifySignature(request, bodyText, publicKeyHex) {
   const signature = request.headers.get("x-signature-ed25519");
   const timestamp = request.headers.get("x-signature-timestamp");
   if (!signature || !timestamp || !publicKeyHex) return false;
+  if (!/^[0-9a-fA-F]{128}$/.test(signature) ||
+      !/^[0-9a-fA-F]{64}$/.test(publicKeyHex)) return false;
+  const ts = Number(timestamp);
+  if (!Number.isFinite(ts) ||
+      Math.abs(Date.now() / 1000 - ts) > 300) return false; // replay guard
   try {
     const key = await crypto.subtle.importKey(
       "raw",
@@ -95,6 +100,12 @@ function jsonResponse(obj, status = 200) {
     status,
     headers: { "content-type": "application/json" },
   });
+}
+
+// Every outbound fetch gets a hard timeout so a hung GitHub/Discord
+// call cannot leave the deferred "考え中…" message spinning forever.
+async function fetchWithTimeout(url, opts = {}, ms = 10000) {
+  return fetch(url, { ...opts, signal: AbortSignal.timeout(ms) });
 }
 
 function logEvent(event, fields = {}) {
@@ -154,7 +165,9 @@ async function dispatchWorkflow(env, interaction, overrides = {}) {
     interaction_token: interaction.token ?? "",
     user_id: userId(interaction),
   };
-  const resp = await fetch(
+  let resp;
+  try {
+    resp = await fetchWithTimeout(
     `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`,
     {
       method: "POST",
@@ -167,12 +180,19 @@ async function dispatchWorkflow(env, interaction, overrides = {}) {
       },
       body: JSON.stringify({ ref: env.GH_REF || "main", inputs }),
     },
-  );
+    );
+  } catch (e) {
+    logEvent("workflow_dispatch_error", { error: String(e).slice(0, 200) });
+    await editOriginal(interaction, {
+      content: "❌ 解析ジョブの起動に失敗しました（通信エラー）。" +
+        "少し待って再試行してください。" });
+    return;
+  }
   if (!resp.ok) {
     // Tell the user in the deferred message instead of hanging forever.
     const detail = (await resp.text()).slice(0, 300);
     logEvent("workflow_dispatch_failed", { status: resp.status, detail });
-    await fetch(
+    await fetchWithTimeout(
       `https://discord.com/api/v10/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`,
       {
         method: "PATCH",
@@ -191,7 +211,7 @@ async function fetchHistory(env) {
 }
 async function fetchRepoJson(env, path) {
   const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
-  const resp = await fetch(
+  const resp = await fetchWithTimeout(
     `https://raw.githubusercontent.com/${repo}/${env.GH_REF || "main"}/${path}`,
     { headers: { authorization: `Bearer ${env.GH_TOKEN}`,
                  "user-agent": "hockeymotion-discord-worker" } });
@@ -236,13 +256,13 @@ function isAdmin(env, interaction) {
   return userId(interaction) === String(env.ADMIN_USER_ID || DEFAULT_ADMIN_ID);
 }
 async function editOriginal(interaction, data) {
-  await fetch(`https://discord.com/api/v10/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`,
+  await fetchWithTimeout(`https://discord.com/api/v10/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`,
     { method: "PATCH", headers: { "content-type": "application/json" },
       body: JSON.stringify(data) }).catch(() => {});
 }
 async function discordApi(env, method, path, body) {
   const token = String(env.DISCORD_TOKEN || "").replace(/^Bot\s+/i, "");
-  const resp = await fetch(`https://discord.com/api/v10${path}`, {
+  const resp = await fetchWithTimeout(`https://discord.com/api/v10${path}`, {
     method,
     headers: { authorization: `Bot ${token}`, "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -441,6 +461,23 @@ function checkDailyQuota(env, interaction, now = new Date()) {
   return null;
 }
 
+// Shared per-user cooldown for every analysis dispatch path
+// (/analyze, mirror, retry, pro-change) so buttons cannot bypass it.
+function checkCooldown(env, interaction) {
+  if (isAdmin(env, interaction)) return null;
+  const uid = userId(interaction);
+  const last = analyzeCooldown.get(uid) ?? 0;
+  const wait = Math.ceil((COOLDOWN_MS - (Date.now() - last)) / 1000);
+  if (wait > 0) return ephemeral(
+    `⏳ 解析は1分に1本までです。あと${wait}秒待ってください。`);
+  analyzeCooldown.set(uid, Date.now());
+  if (analyzeCooldown.size > 1000) {
+    for (const [k, v] of analyzeCooldown)
+      if (Date.now() - v > COOLDOWN_MS) analyzeCooldown.delete(k);
+  }
+  return null;
+}
+
 // Emergency maintenance mode (no KV needed): set the Worker var
 // MAINTENANCE_MESSAGE to any text and new analyses (analyze/iq/match,
 // mirror/retry re-analysis) are refused ephemerally with that text.
@@ -456,8 +493,28 @@ function checkMaintenance(env, interaction) {
   return ephemeral(`🛠️ メンテナンス中です。\n${msg}`);
 }
 
+// start/end sanity: Discord min_value covers negatives in the UI, but
+// the Worker must not trust it (direct API calls, stale clients).
+function checkTimeRange(opts) {
+  const { start, end } = opts;
+  for (const [name, v] of [["start", start], ["end", end]]) {
+    if (v != null && (!Number.isFinite(v) || v < 0 || v > 3600))
+      return ephemeral(`❌ ${name} は0〜3600秒で指定してください。`);
+  }
+  if (start != null && end != null && end <= start)
+    return ephemeral("❌ end は start より後の秒数を指定してください" +
+      `（start=${start}秒、end=${end}秒）。`);
+  if (start != null && end != null && end - start > 60)
+    return ephemeral("❌ 解析範囲は60秒以内にしてください" +
+      `（指定: ${(end - start).toFixed(1)}秒）。` +
+      "見たい場面を15秒程度に絞ると精度も上がります。");
+  return null;
+}
+
 function checkAnalyzeGate(env, interaction) {
   const { opts, video, proVideo } = parseOptions(interaction);
+  const rangeError = checkTimeRange(opts);
+  if (rangeError) return rangeError;
   if (video && !isDiscordCdnUrl(video.url)) {
     return ephemeral("❌ 動画URLが許可されていません。" +
       "Discordに添付した動画を使ってください。");
@@ -502,24 +559,16 @@ function checkAnalyzeGate(env, interaction) {
         "15秒程度に切り取るか圧縮してください。");
     }
   }
-  if (interaction.data?.name === "analyze" && !isAdmin(env, interaction)) {
-    const uid = userId(interaction);
-    const last = analyzeCooldown.get(uid) ?? 0;
-    const wait = Math.ceil((COOLDOWN_MS - (Date.now() - last)) / 1000);
-    if (wait > 0) return ephemeral(
-      `⏳ 解析は1分に1本までです。あと${wait}秒待ってください。`);
-    analyzeCooldown.set(uid, Date.now());
-    if (analyzeCooldown.size > 1000) { // prune stale entries
-      for (const [k, v] of analyzeCooldown)
-        if (Date.now() - v > COOLDOWN_MS) analyzeCooldown.delete(k);
-    }
+  if (interaction.data?.name === "analyze") {
+    const cooled = checkCooldown(env, interaction);
+    if (cooled) return cooled;
   }
   return null;
 }
 // Result buttons (DM/share): only the result owner or admin.
 // custom_id: result:dm|share:<entryId>:<technique>:<score>[:<ownerId>]
 // Legacy buttons without ownerId fall back to history entry user_id;
-// if that is also unknown (pre-owner-tracking), allow.
+// unknown owner / unreadable history fails closed.
 async function checkResultOwner(env, interaction) {
   if (isAdmin(env, interaction)) return null;
   const parts = String(interaction.data.custom_id).split(":");
@@ -531,14 +580,20 @@ async function checkResultOwner(env, interaction) {
   try {
     const entries = (await fetchHistory(env)).entries ?? [];
     const entry = entries.find(e => e.id === parts[2]);
-    if (entry?.user_id && entry.user_id !== userId(interaction)) {
+    if (!entry?.user_id) {
+      return ephemeral("この結果の所有者を確認できませんでした。" +
+        "もう一度 `/analyze` して新しい結果から操作してください。");
+    }
+    if (entry.user_id !== userId(interaction)) {
       return ephemeral("この結果の所有者か管理者だけが使えます。");
     }
-  } catch { /* history unreadable: allow legacy button */ }
+  } catch {
+    return ephemeral("所有者確認に失敗しました。少し待って再試行してください。");
+  }
   return null;
 }
 
-async function handlePb(env, interaction, ephemeralFlag = false) {
+async function handlePb(env, interaction, ephemeralFlag = true) {
   const { opts } = parseOptions(interaction);
   let entries = [];
   try {
@@ -547,7 +602,10 @@ async function handlePb(env, interaction, ephemeralFlag = false) {
   const techs = opts.drill ? [opts.drill] : Object.keys(TECH_LABELS);
   const lines = [];
   for (const tech of techs) {
-    const rows = entries.filter(e => e.technique === tech)
+    // Own records only: /pb must never leak other users' private
+    // result links (leaderboard is the opt-out-aware shared view).
+    const rows = entries.filter(e => e.technique === tech &&
+      e.user_id && e.user_id === userId(interaction))
       .sort((a, b) => b.overall - a.overall).slice(0, 5);
     lines.push(`**${TECH_LABELS[tech] ?? tech}**`);
     if (!rows.length) { lines.push("記録なし"); continue; }
@@ -575,6 +633,7 @@ async function handleLeaderboard(env, interaction) {
     const bestByUser = new Map();
     for (const e of entries) {
       if (e.technique !== tech || !e.user_id) continue;
+      if (e.reliability === "低") continue; // poor capture: not ranked
       if (leaderboardOptedOut(settings, e.user_id)) continue;
       const cur = bestByUser.get(e.user_id);
       if (!cur || e.overall > cur.overall) bestByUser.set(e.user_id, e);
@@ -659,7 +718,17 @@ function handleHelp() {
         "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
         "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）",
       ].join("\n\n") }],
-    components: [actionRow(
+    components: [
+      { type: 1, components: [{
+        type: 3, custom_id: "help:category",
+        placeholder: "知りたいカテゴリを選ぶ",
+        options: [
+          { label: "🎯 動画解析のやり方", value: "analyze" },
+          { label: "📈 記録・自己ベスト", value: "records" },
+          { label: "🧠 IQ・クイズ・試合分析", value: "iq" },
+          { label: "🌐 共有・プライバシー", value: "share" },
+        ] }] },
+      actionRow(
       button("panel:private", "🔒 プライベート解析を作る"),
       button("help:pro", "🎬 プロ一覧", 2),
       button("help:pb", "🏆 自己ベスト", 2),
@@ -746,7 +815,7 @@ async function fetchQuizScores(env) {
 // dispatch only loses this one record, the answer reply still shows.
 async function dispatchQuizScore(env, interaction, quizId, correct) {
   const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
-  const resp = await fetch(
+  const resp = await fetchWithTimeout(
     `https://api.github.com/repos/${repo}/actions/workflows/quiz.yml/dispatches`,
     { method: "POST",
       headers: { authorization: `Bearer ${env.GH_TOKEN}`,
@@ -780,7 +849,7 @@ async function dispatchUserData(env, interaction, action, optOut) {
     application_id: interaction.application_id ?? "",
     interaction_token: interaction.token ?? "",
   };
-  const resp = await fetch(
+  const resp = await fetchWithTimeout(
     `https://api.github.com/repos/${repo}/actions/workflows/user-data.yml/dispatches`,
     { method: "POST",
       headers: { authorization: `Bearer ${env.GH_TOKEN}`,
@@ -847,7 +916,7 @@ async function dispatchGraph(env, interaction) {
     application_id: interaction.application_id ?? "",
     interaction_token: interaction.token ?? "",
   };
-  const resp = await fetch(
+  const resp = await fetchWithTimeout(
     `https://api.github.com/repos/${repo}/actions/workflows/graph.yml/dispatches`,
     { method: "POST",
       headers: { authorization: `Bearer ${env.GH_TOKEN}`,
@@ -970,7 +1039,7 @@ async function dispatchCopy(env, interaction, mode, source = null) {
     application_id: interaction.application_id ?? "",
     interaction_token: interaction.token ?? "",
   };
-  const resp = await fetch(
+  const resp = await fetchWithTimeout(
     `https://api.github.com/repos/${repo}/actions/workflows/share.yml/dispatches`,
     { method: "POST",
       headers: { authorization: `Bearer ${env.GH_TOKEN}`,
@@ -1060,7 +1129,7 @@ async function dispatchReanalyze(env, interaction, entryId, overrides = {},
     interaction_token: interaction.token ?? "",
     user_id: userId(interaction),
   };
-  const resp = await fetch(
+  const resp = await fetchWithTimeout(
     `https://api.github.com/repos/${repo}/actions/workflows/` +
     `${env.GH_WORKFLOW || "analyze.yml"}/dispatches`,
     { method: "POST",
@@ -1161,7 +1230,7 @@ async function dispatchRetry(env, interaction) {
     interaction_token: interaction.token ?? "",
     user_id: userId(interaction),
   };
-  const resp = await fetch(
+  const resp = await fetchWithTimeout(
     `https://api.github.com/repos/${repo}/actions/workflows/` +
     `${env.GH_WORKFLOW || "analyze.yml"}/dispatches`,
     { method: "POST",
@@ -1180,6 +1249,26 @@ async function dispatchRetry(env, interaction) {
 
 // ---- Admin panel ----
 
+async function adminHealth(env) {
+  const checks = [];
+  const envOk = (name) => Boolean(String(env[name] ?? "").trim());
+  for (const name of ["DISCORD_PUBLIC_KEY", "GH_TOKEN", "DISCORD_TOKEN",
+                      "VERIFIED_ROLE_ID", "PRIVATE_CATEGORY_ID",
+                      "SHARE_CHANNEL_ID"])
+    checks.push(`${envOk(name) ? "✅" : "⚠️"} ${name}: ${envOk(name) ? "設定済み" : "未設定"}`);
+  checks.push(`${maintenanceMessage(env) ? "🛠️" : "✅"} メンテナンス: ` +
+    (maintenanceMessage(env) ? "ON" : "OFF"));
+  checks.push(`📊 本日の解析dispatch: ${quotaCount}/${DAILY_QUOTA}（UTC日付基準）`);
+  try {
+    const h = await fetchHistory(env);
+    checks.push(`✅ 履歴: ${(h.entries ?? []).length}件 読取OK`);
+  } catch { checks.push("❌ 履歴: 読取失敗（GH_TOKEN/リポジトリ確認）"); }
+  try {
+    const m = await fetchRepoJson(env, "shared/pro_library/manifest.json");
+    checks.push(`✅ プロライブラリ: ${(m.templates ?? []).length}件 読取OK`);
+  } catch { checks.push("❌ プロライブラリ: 読取失敗"); }
+  return { content: "🩺 **ヘルスチェック**\n" + checks.join("\n") };
+}
 function adminPanel(env) {
   const maintenance = maintenanceMessage(env);
   return jsonResponse({ type: RESPONSE_MESSAGE, data: {
@@ -1199,7 +1288,8 @@ function adminPanel(env) {
         button("admin:edit", "✏️ プロ動画編集")),
       actionRow(
         button("admin:delete", "🗑️ プロ動画削除", 4),
-        button("admin:stats", "📊 統計"))],
+        button("admin:stats", "📊 統計"),
+        button("admin:health", "🩺 ヘルスチェック", 2))],
   }});
 }
 function modal(customId, title, fields) {
@@ -1248,10 +1338,11 @@ async function dispatchAdmin(env, interaction, action) {
       (action === "add" ? "pro_custom_" + Date.now().toString(36) : ""),
     title: v.title ?? "", url: v.url ?? "", genre: v.genre ?? "",
     description: v.description ?? "",
+    channel_id: interaction.channel_id ?? "",
     application_id: interaction.application_id ?? "",
     interaction_token: interaction.token ?? "",
   };
-  const resp = await fetch(
+  const resp = await fetchWithTimeout(
     `https://api.github.com/repos/${repo}/actions/workflows/admin.yml/dispatches`,
     { method: "POST",
       headers: { authorization: `Bearer ${env.GH_TOKEN}`,
@@ -1288,6 +1379,16 @@ function handleComponent(env, interaction, ctx) {
         inPrivate ? {} : { components: [actionRow(
           button("panel:private", "🔒 プライベート解析チャンネルを作る"))] });
     })();
+  }
+  if (id === "help:category") {
+    const cat = interaction.data?.values?.[0] ?? "analyze";
+    const texts = {
+      analyze: "🎯 **動画解析**\n①🔒専用チャンネルを作る ②その中で `/analyze` に動画添付（必須は動画だけ） ③数分待つ。\nジャンル・比べる相手・利き手は任意。15秒程度・全身が大きく映る動画が精度◎。",
+      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可、📈-growth-log）。",
+      iq: "🧠 **IQ・試合**\n`/quiz` 戦術4択（どこでも可）、`/iq` YouTubeプロ試合の解説、`/match` 自分の試合クリップ分析（🧠-match-iqか専用チャンネル）。",
+      share: "🌐 **共有**\n解析結果は専用チャンネル内だけ。結果下のボタンでDM送信・全体共有（確認ステップあり、実体コピーなので専用チャンネルを消しても残ります）。",
+    };
+    return ephemeral(texts[cat] ?? texts.analyze);
   }
   if (id === "help:pro") return handlePro(env, interaction, true);
   if (id === "help:pb") return handlePb(env, interaction, true);
@@ -1358,12 +1459,16 @@ function handleComponent(env, interaction, ctx) {
     if (maintenance) return maintenance;
     const quota = checkDailyQuota(env, interaction);
     if (quota) return quota;
+    const cooled = checkCooldown(env, interaction);
+    if (cooled) return cooled;
     return deferredWork(ctx, interaction,
       () => dispatchRetry(env, interaction));
   }
   if (id.startsWith("result:mirror:")) {
     return (async () => await checkResultOwner(env, interaction) ??
       checkMaintenance(env, interaction) ??
+      checkDailyQuota(env, interaction) ??
+      checkCooldown(env, interaction) ??
       deferredWork(ctx, interaction,
         () => dispatchMirror(env, interaction)))();
   }
@@ -1392,6 +1497,8 @@ function handleComponent(env, interaction, ctx) {
     if (maintenance) return maintenance;
     const quota = checkDailyQuota(env, interaction);
     if (quota) return quota;
+    const cooled = checkCooldown(env, interaction);
+    if (cooled) return cooled;
     return deferredWork(ctx, interaction,
       () => dispatchProChange(env, interaction));
   }
@@ -1410,6 +1517,7 @@ function handleComponent(env, interaction, ctx) {
     if (!isAdmin(env, interaction)) return ephemeral("管理者だけが使えます。");
     if (id === "admin:list") return deferredWork(ctx, interaction, () => adminList(env));
     if (id === "admin:stats") return deferredWork(ctx, interaction, () => adminStats(env));
+    if (id === "admin:health") return deferredWork(ctx, interaction, () => adminHealth(env));
     if (id === "admin:add") return modal("admin:add:modal", "プロ動画追加", [
       ["title", "タイトル"], ["url", "動画URL"],
       ["genre", "ジャンル (skate/handling/skate_handling/shooting/passing)"],
@@ -1517,10 +1625,10 @@ export default {
   },
 };
 
-export const __test = { handleComponent, handleModal, checkResultOwner,
+export const __test = { handleComponent, handleModal, checkResultOwner, checkTimeRange, handlePb,
   verifyMember,
   handleLeaderboard, handlePro, dispatchRetry, dispatchUserData,
-  checkMaintenance, maintenanceMessage, adminPanel,
+  checkMaintenance, maintenanceMessage, adminPanel, adminHealth,
   leaderboardOptedOut, mystatsComponents,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
   dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature,
