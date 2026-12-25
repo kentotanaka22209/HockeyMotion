@@ -50,6 +50,27 @@
     "hand": "",
     "mirror": false
    }
+  },
+  {
+   "id": "5dc290e9f9f6",
+   "ts": "2026-12-25T15:04:29+00:00",
+   "user_id": "963912153482543164",
+   "command": "analyze",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586036628810633226/IMG_0512.mov?ex=6b2fd737&is=6b2e85b7&hm=65b366b76a03388ea2c5736160524030015959b6faa9eccc653408f9c0651811&",
+    "filename": "IMG_0512.mov",
+    "youtube_url": "",
+    "drill": "",
+    "start": "",
+    "end": "",
+    "focus": "",
+    "hand": "",
+    "mirror": false,
+    "pro_mode": "auto",
+    "pro_template": "",
+    "pro_video_url": "",
+    "pro_filename": "pro.mp4"
+   }
   }
  ]
 }
