@@ -592,14 +592,8 @@ def _joint_angle(a, b, c) -> float:
     return float(np.degrees(np.arccos(cos)))
 
 
-def dtw_align(mine: Dict, pro: Dict) -> Tuple[List[int], float]:
-    """Classic DTW on normalized pose features. Returns mine->pro index map
-    and mean per-step distance."""
-    a, b = _features(mine), _features(pro)
-    n, m = len(a), len(b)
-    # subsample very long sequences for the DP table
-    step_a = max(1, n // 300); step_b = max(1, m // 300)
-    ai = list(range(0, n, step_a)); bi = list(range(0, m, step_b))
+def _dtw_full(a, b, ai, bi):
+    """Unbanded DTW fallback (identical to pre-band behaviour)."""
     A, Bp = a[ai], b[bi]
     cost = np.sqrt(((A[:, None, :] - Bp[None, :, :]) ** 2).sum(axis=2))
     D = np.full(cost.shape, np.inf); D[0, 0] = cost[0, 0]
@@ -611,6 +605,10 @@ def dtw_align(mine: Dict, pro: Dict) -> Tuple[List[int], float]:
                        D[i, j - 1] if j else np.inf,
                        D[i - 1, j - 1] if i and j else np.inf)
             D[i, j] = cost[i, j] + best
+    return _dtw_backtrack(D, ai, bi, len(a), len(b))
+
+
+def _dtw_backtrack(D, ai, bi, n, m):
     i, j = len(ai) - 1, len(bi) - 1
     pairs = [(ai[i], bi[j])]
     while i > 0 or j > 0:
@@ -625,6 +623,43 @@ def dtw_align(mine: Dict, pro: Dict) -> Tuple[List[int], float]:
     amap[:] = np.interp(np.arange(n), xs, ys).round().astype(int)
     amap = np.clip(np.maximum.accumulate(amap), 0, m - 1)
     return amap.tolist(), float(D[-1, -1] / max(1, len(pairs)))
+
+
+def dtw_align(mine: Dict, pro: Dict) -> Tuple[List[int], float]:
+    """Classic DTW on normalized pose features. Returns mine->pro index map
+    and mean per-step distance."""
+    a, b = _features(mine), _features(pro)
+    n, m = len(a), len(b)
+    # subsample very long sequences for the DP table
+    step_a = max(1, n // 300); step_b = max(1, m // 300)
+    ai = list(range(0, n, step_a)); bi = list(range(0, m, step_b))
+    A, Bp = a[ai], b[bi]
+    cost = np.sqrt(((A[:, None, :] - Bp[None, :, :]) ** 2).sum(axis=2))
+    # Sakoe-Chiba band (25% of sequence, in normalized index space):
+    # unconstrained DTW can warp the whole pro clip onto one held pose,
+    # giving a falsely low distance. Band keeps tempo differences
+    # plausible while still allowing ~4x speed variation.
+    na, nb = len(ai), len(bi)
+    band = 0.25
+    allowed = np.abs(np.arange(na)[:, None] / max(1, na - 1)
+                     - np.arange(nb)[None, :] / max(1, nb - 1)) <= band
+    if na == 1 or nb == 1:
+        allowed[:] = True
+    cost = np.where(allowed, cost, np.inf)
+    D = np.full(cost.shape, np.inf); D[0, 0] = cost[0, 0]
+    for i in range(len(ai)):
+        for j in range(len(bi)):
+            if i == 0 and j == 0:
+                continue
+            if not allowed[i, j]:
+                continue
+            best = min(D[i - 1, j] if i else np.inf,
+                       D[i, j - 1] if j else np.inf,
+                       D[i - 1, j - 1] if i and j else np.inf)
+            D[i, j] = cost[i, j] + best
+    if not np.isfinite(D[-1, -1]):  # band too tight for odd lengths: retry full
+        return _dtw_full(a, b, ai, bi)
+    return _dtw_backtrack(D, ai, bi, n, m)
 
 
 def comparison_diffs(mine: Dict, pro: Dict) -> List[Dict]:

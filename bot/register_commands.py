@@ -241,6 +241,28 @@ COMMANDS = [
         ],
     },
     {
+        "name": "forecast",
+        "description": "今のペースでのスコア予測と目標到達目安（自分だけ表示）",
+        "type": 1,
+        "options": [
+            {"name": "target", "description": "【任意】目標点（省略で自己ベスト+5）",
+             "type": 10, "required": False, "min_value": 1, "max_value": 100},
+            {"name": "drill", "description": "【任意】種目。省略で最新の種目",
+             "type": 3, "required": False,
+             "choices": [c for c in DRILL_CHOICES if c["value"] != "auto"]},
+        ],
+    },
+    {
+        "name": "axis",
+        "description": "5軸プロフィール（強み・弱点軸）を見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "plan",
+        "description": "履歴から作る7日間の練習プラン（自分だけ表示）",
+        "type": 1,
+    },
+    {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
         "type": 1,
