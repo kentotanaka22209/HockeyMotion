@@ -166,6 +166,17 @@ jobs:
         env:
           DISCORD_TOKEN: ${ secrets.DISCORD_TOKEN }
           JOB_LABEL: 解析
+          JOB_COMMAND: ${{ inputs.command }}
+          JOB_VIDEO_URL: ${{ inputs.video_url }}
+          JOB_FILENAME: ${{ inputs.filename }}
+          JOB_YOUTUBE_URL: ${{ inputs.youtube_url }}
+          JOB_DRILL: ${{ inputs.drill }}
+          JOB_START: ${{ inputs.start }}
+          JOB_END: ${{ inputs.end }}
+          JOB_FOCUS: ${{ inputs.focus }}
+          JOB_HAND: ${{ inputs.hand }}
+          JOB_MIRROR: ${{ inputs.mirror }}
+          JOB_USER_ID: ${{ inputs.user_id }}
           JOB_CHANNEL_ID: ${ inputs.channel_id }
           JOB_APPLICATION_ID: ${ inputs.application_id }
           JOB_INTERACTION_TOKEN: ${ inputs.interaction_token }
@@ -173,7 +184,7 @@ jobs:
 
       - name: Commit history.json (merge + rebase retry)
         if: always()
-        run: 'bash bot/commit_back.sh "chore(bot): append analysis history [skip ci]" bot/data/history.json'
+        run: 'bash bot/commit_back.sh "chore(bot): append analysis history [skip ci]" bot/data/history.json bot/data/failed_jobs.json'
 
       - name: Clean up temp files
         if: always()
