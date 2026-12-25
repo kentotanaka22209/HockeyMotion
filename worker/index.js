@@ -219,15 +219,16 @@ async function fetchRepoJson(env, path) {
   return resp.json();
 }
 
+const NO_MENTIONS = { parse: [] };
 function embedReply(title, description, color = COLOR_BLUE, ephemeralFlag = false) {
   return jsonResponse({ type: 4, data: {
-    embeds: [{ title, description, color }],
+    embeds: [{ title, description, color }], allowed_mentions: NO_MENTIONS,
     ...(ephemeralFlag ? { flags: EPHEMERAL } : {}) } });
 }
 
 function ephemeral(content, extra = {}) {
   return jsonResponse({ type: RESPONSE_MESSAGE,
-    data: { content, flags: EPHEMERAL, ...extra } });
+    data: { content, flags: EPHEMERAL, allowed_mentions: NO_MENTIONS, ...extra } });
 }
 function deferredEphemeral() {
   return jsonResponse({ type: RESPONSE_DEFERRED, data: { flags: EPHEMERAL } });
@@ -261,6 +262,9 @@ async function editOriginal(interaction, data) {
       body: JSON.stringify(data) }).catch(() => {});
 }
 async function discordApi(env, method, path, body) {
+  if (method === "POST" && /\/messages$/.test(path) && body &&
+      !("allowed_mentions" in body))
+    body = { ...body, allowed_mentions: NO_MENTIONS };
   const token = String(env.DISCORD_TOKEN || "").replace(/^Bot\s+/i, "");
   const resp = await fetchWithTimeout(`https://discord.com/api/v10${path}`, {
     method,
@@ -490,6 +494,21 @@ function checkCooldown(env, interaction) {
 function maintenanceMessage(env) {
   const msg = String(env.MAINTENANCE_MESSAGE ?? "").trim();
   return msg || null;
+}
+// Generic per-user action cooldown (buttons that dispatch Actions or
+// create channels): stops double-tap / spam from spawning many jobs.
+const actionCooldown = new Map();
+function checkActionCooldown(env, interaction, action, ms = 15_000) {
+  if (isAdmin(env, interaction)) return null;
+  const key = `${userId(interaction)}:${action}`;
+  const last = actionCooldown.get(key) ?? 0;
+  const wait = Math.ceil((ms - (Date.now() - last)) / 1000);
+  if (wait > 0) return ephemeral(`⏳ 連打防止中です。あと${wait}秒待ってください。`);
+  actionCooldown.set(key, Date.now());
+  if (actionCooldown.size > 2000)
+    for (const [k, v] of actionCooldown)
+      if (Date.now() - v > 60_000) actionCooldown.delete(k);
+  return null;
 }
 function checkMaintenance(env, interaction) {
   const msg = maintenanceMessage(env);
@@ -1033,6 +1052,18 @@ async function verifyMember(env, interaction) {
 
 async function createPrivateChannel(env, interaction) {
   const uid = userId(interaction);
+  // Anti-spam: max 3 private channels per user (admin exempt).
+  if (!isAdmin(env, interaction)) {
+    try {
+      const chans = await discordApi(env, "GET",
+        `/guilds/${interaction.guild_id}/channels`);
+      const mine = (chans || []).filter(c =>
+        String(c.topic || "").includes(`owner:${uid}`));
+      if (mine.length >= 3) return { content:
+        "🔒 プライベートチャンネルは1人3つまでです。" +
+        "不要なものを削除ボタンで消してから作り直してください。" };
+    } catch { /* fail open: creation itself will surface errors */ }
+  }
   const username = (interaction.member?.user?.username ?? "user")
     .toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").slice(0, 20) || "user";
   const allow = String(1024 | 2048 | 32768 | 65536); // view/send/attach/history
@@ -1458,8 +1489,10 @@ function handleComponent(env, interaction, ctx) {
   if (id === "help:pro") return handlePro(env, interaction, true);
   if (id === "help:pb") return handlePb(env, interaction, true);
   if (id === "help:quiz") return handleQuiz(env, interaction);
-  if (id.startsWith("quiz:ans:")) return answerQuiz(env, interaction, ctx);
+  if (id.startsWith("quiz:ans:")) return checkActionCooldown(env, interaction, "quiz", 3_000) ?? answerQuiz(env, interaction, ctx);
   if (id.startsWith("result:graph:")) {
+    const cd = checkActionCooldown(env, interaction, "graph", 30_000);
+    if (cd) return cd;
     return (async () => await checkResultOwner(env, interaction) ??
       deferredWork(ctx, interaction,
         () => dispatchGraph(env, interaction)))();
@@ -1474,6 +1507,8 @@ function handleComponent(env, interaction, ctx) {
         owner !== userId(interaction)) {
       return ephemeral("この結果の所有者か管理者だけが使えます。");
     }
+    const cd = checkActionCooldown(env, interaction, "share", 30_000);
+    if (cd) return cd;
     return deferredWork(ctx, interaction, () => dispatchCopy(
       env, interaction, "share",
       { channelId, messageId, entryRef: entryId }));
@@ -1538,11 +1573,13 @@ function handleComponent(env, interaction, ctx) {
         () => dispatchMirror(env, interaction)))();
   }
   if (id === "panel:verify") {
-    return needToken(env) ?? deferredWork(ctx, interaction,
+    return checkActionCooldown(env, interaction, "verify", 10_000) ??
+      needToken(env) ?? deferredWork(ctx, interaction,
       () => verifyMember(env, interaction));
   }
   if (id === "panel:private") {
-    return needToken(env) ?? deferredWork(ctx, interaction,
+    return checkActionCooldown(env, interaction, "private", 30_000) ??
+      needToken(env) ?? deferredWork(ctx, interaction,
       () => createPrivateChannel(env, interaction));
   }
   if (id === "private:delete") {
