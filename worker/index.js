@@ -15,6 +15,11 @@
 //   PRIVATE_CATEGORY_ID (var)    category for private analysis channels
 //   SHARE_CHANNEL_ID    (var)    channel for "share to everyone" posts
 //   ADMIN_USER_ID       (var)    admin Discord user id (default below)
+//   VERIFIED_ROLE_ID    (var)    role granted by the verify panel button
+//                                (panel:verify); unset = button explains
+//                                that setup is missing. Bot needs the
+//                                Manage Roles permission and its role must
+//                                sit above the verified role.
 //   MAINTENANCE_MESSAGE (var)    if set, new analyses are refused with
 //                                this message (admin exempt); unset/empty
 //                                = normal operation. See wrangler.toml.
@@ -858,7 +863,39 @@ async function dispatchGraph(env, interaction) {
   return { content: "📊 成長グラフを生成中です（数十秒でこのスレッドに投稿します）…" };
 }
 
-// ---- Button UI: private channels, DM/share, admin panel ----
+// ---- Button UI: verification, private channels, DM/share, admin ----
+
+// Entry verification: the verify panel button grants the verified role
+// (VERIFIED_ROLE_ID), which is what unlocks the rest of the server via
+// channel permission overwrites. Idempotent: members who already have
+// the role just get told so, without another API call.
+async function verifyMember(env, interaction) {
+  const roleId = String(env.VERIFIED_ROLE_ID || "").trim();
+  if (!roleId) {
+    return { content: "⚙️ 認証ロール（Worker変数 `VERIFIED_ROLE_ID`）が" +
+      "未設定です。管理者に設定を依頼してください。" };
+  }
+  if (!interaction.guild_id) {
+    return { content: "認証はサーバー内のボタンから行ってください。" };
+  }
+  const uid = userId(interaction);
+  if ((interaction.member?.roles ?? []).includes(roleId)) {
+    return { content: "✅ すでに認証済みです。全チャンネルを利用できます。" };
+  }
+  try {
+    await discordApi(env, "PUT",
+      `/guilds/${interaction.guild_id}/members/${uid}/roles/${roleId}`);
+  } catch (e) {
+    logEvent("verify_failed", { user_id: uid,
+      error: String(e.message || e).slice(0, 200) });
+    return { content: "❌ 認証に失敗しました。Botに「ロールの管理」権限が" +
+      "あり、Botのロールが認証ロールより上にあるか、管理者に確認して" +
+      "ください。" };
+  }
+  logEvent("verify_granted", { user_id: uid });
+  return { content: "✅ 認証が完了しました！全チャンネルが見えるように" +
+    "なりました。まずは📌-はじめに をどうぞ。" };
+}
 
 async function createPrivateChannel(env, interaction) {
   const uid = userId(interaction);
@@ -1330,6 +1367,10 @@ function handleComponent(env, interaction, ctx) {
       deferredWork(ctx, interaction,
         () => dispatchMirror(env, interaction)))();
   }
+  if (id === "panel:verify") {
+    return needToken(env) ?? deferredWork(ctx, interaction,
+      () => verifyMember(env, interaction));
+  }
   if (id === "panel:private") {
     return needToken(env) ?? deferredWork(ctx, interaction,
       () => createPrivateChannel(env, interaction));
@@ -1477,6 +1518,7 @@ export default {
 };
 
 export const __test = { handleComponent, handleModal, checkResultOwner,
+  verifyMember,
   handleLeaderboard, handlePro, dispatchRetry, dispatchUserData,
   checkMaintenance, maintenanceMessage, adminPanel,
   leaderboardOptedOut, mystatsComponents,

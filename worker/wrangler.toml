@@ -22,6 +22,16 @@ SHARE_CHANNEL_ID = "1585976716843814994"
 # Discord user id allowed to use /admin (server owner)
 ADMIN_USER_ID = "963912153482543164"
 
+# --- Entry verification (role grant) ---
+# Role id granted when a member presses the verify panel button
+# (panel:verify, posted via bot/post_panels.py --kind verify).
+# Channel permission overwrites keyed on this role are what reveal the
+# rest of the server after verification; unverified members should
+# only see the verify channel. Requirements: the Bot needs the
+# Manage Roles permission and its own role must sit ABOVE this role
+# in the server role list, otherwise the grant fails with 403.
+VERIFIED_ROLE_ID = "1586041233959026860"
+
 # --- Channel routing (command -> channel roles) ---
 # /analyze: private/thread only (form-inbox/home are reception panels;
 # running it there is refused with a private-creation button so results
