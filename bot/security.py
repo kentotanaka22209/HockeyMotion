@@ -103,6 +103,10 @@ _MAILGUN_RE = re.compile(r"\bkey-[0-9a-z]{32}\b")
 _PLANETSCALE_RE = re.compile(r"\bpscale_(?:tkn|pw|oauth)_[A-Za-z0-9_-]{20,}\b")
 _DOPPLER_RE = re.compile(r"\bdp\.(?:st|pt|sa|scim)\.[A-Za-z0-9_-]{20,}\b")
 _VAULT_RE = re.compile(r"\bhv[sb]\.[A-Za-z0-9_-]{20,}\b")
+_FIGMA_RE = re.compile(r"\bfigd_[A-Za-z0-9_-]{20,}\b")
+_REPLICATE_RE = re.compile(r"\br8_[A-Za-z0-9]{20,}\b")
+_PERPLEXITY_RE = re.compile(r"\bpplx-[A-Za-z0-9]{20,}\b")
+_GROQ_RE = re.compile(r"\bgsk_[A-Za-z0-9]{20,}\b")
 
 
 def redact(text) -> str:
@@ -144,6 +148,10 @@ def redact(text) -> str:
     s = _PLANETSCALE_RE.sub("[token]", s)
     s = _DOPPLER_RE.sub("[token]", s)
     s = _VAULT_RE.sub("[token]", s)
+    s = _FIGMA_RE.sub("[token]", s)
+    s = _REPLICATE_RE.sub("[token]", s)
+    s = _PERPLEXITY_RE.sub("[token]", s)
+    s = _GROQ_RE.sub("[token]", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)
     s = _AUTH_RE.sub("authorization: [token]", s)

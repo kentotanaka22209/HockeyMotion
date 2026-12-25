@@ -513,7 +513,13 @@ def _dark_blob_candidates(bgr: np.ndarray, cx: float, cy: float,
         if pos[1] < cy - 0.55 * torso:
             continue
         dist = float(np.linalg.norm(pos - np.array([cx, cy])))
-        score = circularity - 0.5 * dist / max(radius, 1.0)
+        # Area plausibility: puck diameter ~0.15 torso lengths, so
+        # expected area ~pi*(0.075*torso)^2. A big dark skate/shadow
+        # blob near the blade otherwise outranks the real puck on
+        # circularity alone; penalize log-area deviation.
+        expected = math.pi * (0.075 * torso) ** 2
+        area_pen = 0.35 * abs(math.log(max(area, 1.0) / expected))
+        score = circularity - 0.5 * dist / max(radius, 1.0) - area_pen
         out.append((pos, score))
     return sorted(out, key=lambda t: -t[1])
 
