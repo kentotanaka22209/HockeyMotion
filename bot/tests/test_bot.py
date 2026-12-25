@@ -1775,3 +1775,30 @@ class RedactFireworksPineconeTest(unittest.TestCase):
                               + " lsv2_pt_" + "c" * 24 + " ak-" + "d" * 24)
         for frag in ("fw_aaa", "pcsk_", "lsv2_", "ak-ddd"):
             self.assertNotIn(frag, out)
+
+
+class EyeSegmentStretchTest(unittest.TestCase):
+    def test_eye_snap_pulled_back(self):
+        import accuracy, math
+        keys=["nose","l_eye","r_eye","l_shoulder","r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(15):
+            eye=[85.0,75.0,0.95]
+            if i==7: eye=[-300.0,75.0,0.95]  # eye snaps far away
+            raw.append({"nose":[100.0,80.0,0.95],"l_eye":eye,
+                        "r_eye":[115.0,75.0,0.95],
+                        "l_shoulder":[90.0,100.0,0.95],"r_shoulder":[190.0,100.0,0.95],
+                        "l_hip":[95.0,300.0,0.95],"r_hip":[185.0,300.0,0.95]})
+        out=accuracy.refine_poses(raw,keys,30.0)
+        d=math.hypot(out[7]["l_eye"][0]-out[7]["r_eye"][0],
+                     out[7]["l_eye"][1]-out[7]["r_eye"][1])
+        self.assertLess(d,90)  # boundary 1.8*30=54, smoothing slack
+
+
+class RedactCerebrasSentryTest(unittest.TestCase):
+    def test_redact(self):
+        import security
+        out = security.redact("csk-" + "a" * 24 + " sntrys_" + "b" * 24
+                              + " phx_" + "c" * 24 + " xaat-" + "d" * 24)
+        for frag in ("csk-aaa", "sntrys_", "phx_", "xaat-"):
+            self.assertNotIn(frag, out)

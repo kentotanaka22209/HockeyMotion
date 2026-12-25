@@ -1383,3 +1383,44 @@ test("null metrics are not counted as zeroes", () => {
   // only 3 numeric stance values (<5) -> axis excluded entirely
   assert.doesNotMatch(__test.coverageLines(rows).join("\n"),/姿勢・膝/);
 });
+
+test("promixLines comparison-target share", () => {
+  const rows=[...Array(7)].map(()=>({overall:70,pro_mode:"auto"}))
+    .concat([...Array(3)].map(()=>({overall:60,pro_mode:"custom"})));
+  const out=__test.promixLines(rows).join("\n");
+  assert.match(out,/自動（内蔵プロ）: \*\*70%\*\*（7本・平均70\.0点）/);
+  assert.match(out,/自前プロ比較が多い/);
+});
+
+test("shootingLines shooting metric trend", () => {
+  const rows=Array.from({length:8},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,overall:70,
+    shooting:{release_time_ms:i<4?500:400,weight_transfer_ratio:i<4?0.5:0.8}}));
+  const out=__test.shootingLines(rows).join("\n");
+  assert.match(out,/リリース時間: 500ms → \*\*400ms\*\*/);
+  assert.match(out,/体重移動率: 50% → \*\*80%\*\*/);
+});
+
+test("handmixLines hand and mirror share", () => {
+  const rows=[...Array(4)].map(()=>({overall:70,source:{hand:"left"}}))
+    .concat([{overall:70,source:{hand:"right",mirror:true}},
+             {overall:70,source:null}]);
+  const out=__test.handmixLines(rows).join("\n");
+  assert.match(out,/左 \*\*4本\*\* \/ 右 1本 \/ 未指定 1本/);
+  assert.match(out,/L\/R反転で再解析: \*\*1本\*\*/);
+});
+
+test("tagrateLines tagged share", () => {
+  const rows=[{overall:70,tags:["氷上"]},{overall:70,tags:[]},
+    {overall:70},{overall:70,tags:["膝"]},{overall:70,tags:null}];
+  const out=__test.tagrateLines(rows).join("\n");
+  assert.match(out,/タグ付き: \*\*2\/5本（40%）\*\*/);
+  assert.match(out,/タグなしが多い/);
+});
+
+test("handmix/tagrate/promix ignore malformed history values", () => {
+  const rows=[...Array(5)].map(()=>({overall:70,source:{hand:"left",mirror:"false"},
+    tags:["",null,42],pro_mode:"weird"}));
+  assert.match(__test.handmixLines(rows).join("\n"),/L\/R反転で再解析: \*\*0本\*\*/);
+  assert.match(__test.tagrateLines(rows).join("\n"),/タグ付き: \*\*0\/5本（0%）\*\*/);
+  assert.match(__test.promixLines(rows).join("\n"),/不明: \*\*100%\*\*/);
+});
