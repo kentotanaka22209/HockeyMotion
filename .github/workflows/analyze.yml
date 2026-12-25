@@ -31,6 +31,26 @@ on:
         required: false
         type: string
         default: ""
+      pro_mode:
+        description: "auto / template / custom (comparison target)"
+        required: false
+        type: string
+        default: ""
+      pro_template:
+        description: "Manifest template id for pro_mode=template"
+        required: false
+        type: string
+        default: ""
+      pro_video_url:
+        description: "Discord attachment CDN URL of custom pro video"
+        required: false
+        type: string
+        default: ""
+      pro_filename:
+        description: "Custom pro attachment filename"
+        required: false
+        type: string
+        default: ""
       start:
         description: "Start seconds"
         required: false
@@ -100,10 +120,11 @@ jobs:
       - name: Mask sensitive inputs in logs
         env:
           MASK_VIDEO_URL: ${{ inputs.video_url }}
+          MASK_PRO_VIDEO_URL: ${{ inputs.pro_video_url }}
           MASK_YOUTUBE_URL: ${{ inputs.youtube_url }}
           MASK_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
         run: |
-          for v in "$MASK_VIDEO_URL" "$MASK_YOUTUBE_URL" "$MASK_INTERACTION_TOKEN"; do
+          for v in "$MASK_VIDEO_URL" "$MASK_PRO_VIDEO_URL" "$MASK_YOUTUBE_URL" "$MASK_INTERACTION_TOKEN"; do
             if [ -n "$v" ]; then echo "::add-mask::$v"; fi
           done
 
@@ -152,6 +173,10 @@ jobs:
           JOB_FILENAME: ${{ inputs.filename }}
           JOB_YOUTUBE_URL: ${{ inputs.youtube_url }}
           JOB_DRILL: ${{ inputs.drill }}
+          JOB_PRO_MODE: ${{ inputs.pro_mode }}
+          JOB_PRO_TEMPLATE: ${{ inputs.pro_template }}
+          JOB_PRO_VIDEO_URL: ${{ inputs.pro_video_url }}
+          JOB_PRO_FILENAME: ${{ inputs.pro_filename }}
           JOB_START: ${{ inputs.start }}
           JOB_END: ${{ inputs.end }}
           JOB_FOCUS: ${{ inputs.focus }}
@@ -175,6 +200,10 @@ jobs:
           JOB_FILENAME: ${{ inputs.filename }}
           JOB_YOUTUBE_URL: ${{ inputs.youtube_url }}
           JOB_DRILL: ${{ inputs.drill }}
+          JOB_PRO_MODE: ${{ inputs.pro_mode }}
+          JOB_PRO_TEMPLATE: ${{ inputs.pro_template }}
+          JOB_PRO_VIDEO_URL: ${{ inputs.pro_video_url }}
+          JOB_PRO_FILENAME: ${{ inputs.pro_filename }}
           JOB_START: ${{ inputs.start }}
           JOB_END: ${{ inputs.end }}
           JOB_FOCUS: ${{ inputs.focus }}
