@@ -124,6 +124,10 @@ _ELEVENLABS_RE = re.compile(r"\bsk_[0-9a-f]{32,}\b")
 # Any scheme://user:password@host credential URL (amqp/ftp/ssh/...);
 # http(s) URLs are already scrubbed whole by _URL_RE.
 _CRED_URL_RE = re.compile(r"\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@")
+_DATABRICKS_RE = re.compile(r"\bdapi[0-9a-f]{32,}\b")
+_CLERK_PK_RE = re.compile(r"\bpk_(?:live|test)_[A-Za-z0-9]{16,}\b")
+_RUNPOD_RE = re.compile(r"\brpa_[A-Za-z0-9_-]{20,}\b")
+_BRAVE_RE = re.compile(r"\bBSA[A-Za-z0-9_-]{20,}\b")
 
 
 def redact(text) -> str:
@@ -182,6 +186,10 @@ def redact(text) -> str:
     s = _JINA_RE.sub("[token]", s)
     s = _TAVILY_RE.sub("[token]", s)
     s = _ELEVENLABS_RE.sub("[token]", s)
+    s = _DATABRICKS_RE.sub("[token]", s)
+    s = _CLERK_PK_RE.sub("[token]", s)
+    s = _RUNPOD_RE.sub("[token]", s)
+    s = _BRAVE_RE.sub("[token]", s)
     s = _CRED_URL_RE.sub(r"\1[token]@", s)
     s = _WEBHOOK_RE.sub("webhooks/[token]", s)
     s = _PASSWORD_RE.sub(r"\1=[token]", s)
