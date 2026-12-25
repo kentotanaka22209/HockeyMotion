@@ -233,6 +233,60 @@
     "pro_video_url": "",
     "pro_filename": "pro.mp4"
    }
+  },
+  {
+   "id": "feea0cec4ed9",
+   "genre": "shooting",
+   "ts": "2026-12-25T15:11:44+00:00",
+   "technique": "wrist_shot",
+   "overall": 69,
+   "axes": {
+    "stance": 90,
+    "rom_power": 71,
+    "vision": 100,
+    "tempo_release": 25,
+    "stability": 100
+   },
+   "summary": {
+    "look_up_ratio": 1.0,
+    "avg_knee_angle": 131.2,
+    "dribble_hz": 2.38,
+    "weight_transfer_vel": 0.626,
+    "quick_release_ms": 900.0
+   },
+   "shooting": {
+    "release_time_ms": 433.0,
+    "release_frame": 82,
+    "load_frame": 69,
+    "weight_transfer_ratio": 0.213,
+    "weight_transfer_vel_tl_s": 0.65,
+    "shaft_angle_release_deg": 4.8,
+    "shaft_angle_load_deg": 57.3,
+    "follow_through_deg": 45.9,
+    "follow_wrist_rise_tl": 0.33,
+    "peak_wrist_speed_tl_s": 2.56,
+    "peak_wrist_speed_err_pct": 15,
+    "backswing_tl": 0.02
+   },
+   "pro_mode": "auto",
+   "pro_id": "pro_wrist_shot_side",
+   "pro_label": "自動選択プロ",
+   "message_url": "https://discord.com/channels/1585884257161711710/1586038748112625867/1586038753120485527",
+   "user_id": "963912153482543164",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586038541753000119/IMG_0514.mov?ex=6b2fd8ff&is=6b2e877f&hm=ca1a05c84cdc5bb359bdf0b1ecc93285ca79fdc76107bb5231b6029182d64e74&",
+    "filename": "IMG_0514.mov",
+    "drill": "shooting",
+    "focus": "center",
+    "start": "",
+    "end": "",
+    "mirror": false,
+    "hand": "",
+    "pro_mode": "auto",
+    "pro_template": "",
+    "pro_video_url": "",
+    "pro_filename": "pro.mp4"
+   }
   }
  ]
 }
