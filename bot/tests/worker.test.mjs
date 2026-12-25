@@ -999,3 +999,31 @@ test("plan rotates neglected techniques with rest day", () => {
   assert.match(text,/フォワードストライド/); // unseen first
   assert.equal(text.split("\n").filter(l=>l.includes("🎬")).length,6);
 });
+
+test("warmup genre menus and season monthly summary", () => {
+  assert.ok(__test.WARMUPS.shooting.length>=3);
+  const rows=[
+    {overall:70,ts:"2026-11-10T00:00:00Z",technique:"crossover"},
+    {overall:80,ts:"2026-11-20T00:00:00Z",technique:"crossover"},
+    {overall:90,ts:"2026-12-05T00:00:00Z",technique:"crossover"},
+    {overall:999,ts:"2026-12-06T00:00:00Z",technique:"crossover"}];
+  const text=__test.seasonLines(rows).join("\n");
+  assert.match(text,/2026-11\*\* 2本 平均75\.0点/);
+  assert.match(text,/2026-12\*\* 1本 平均90\.0点（前月比 \+15\.0） ベスト90点/);
+  assert.match(__test.seasonLines([]).join("\n"),/まだありません/);
+});
+
+test("maxOf/minOf handle huge arrays without spread overflow", () => {
+  const big=Array.from({length:300000},(_,i)=>i%97);
+  assert.equal(__test.maxOf(big),96);
+  assert.equal(__test.minOf(big),0);
+  assert.equal(__test.maxOf([]),-Infinity);
+});
+
+test("milestone next thresholds", () => {
+  const rows=Array.from({length:8},(_,i)=>({overall:70+i,ts:`2026-12-0${i+1}T00:00:00Z`,technique:"crossover"}));
+  const text=__test.milestoneLines(rows).join("\n");
+  assert.match(text,/8本/); assert.match(text,/あと\*\*2本\*\*で10本/);
+  assert.match(text,/ベストあと\*\*3点\*\*で80点台/);
+  assert.match(__test.milestoneLines([]).join("\n"),/最初の1本/);
+});

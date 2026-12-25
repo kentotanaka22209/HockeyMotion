@@ -1244,6 +1244,19 @@ class SpikeRejectionTest(unittest.TestCase):
         raw[15]={"l_wrist":[500.0,200.0,0.95]}
         out=accuracy.refine_poses(raw,keys,30)
         self.assertLess(abs(out[15]["l_wrist"][0]-115),20)
+    def test_small_subject_spike_removed(self):
+        # Distant subject: torso ~40px, a 20px teleport is half a
+        # torso and must be rejected (old fixed 25px floor kept it).
+        import accuracy
+        keys=["l_wrist","l_shoulder","r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(30):
+            raw.append({"l_wrist":[100.0+i,200.0,0.95],
+                        "l_shoulder":[90.0,100.0,0.95],"r_shoulder":[110.0,100.0,0.95],
+                        "l_hip":[95.0,140.0,0.95],"r_hip":[105.0,140.0,0.95]})
+        raw[15]["l_wrist"]=[135.0,200.0,0.95]
+        out=accuracy.refine_poses(raw,keys,30)
+        self.assertLess(abs(out[15]["l_wrist"][0]-115),8)
     def test_fast_real_motion_kept(self):
         import accuracy
         raw=[{"l_wrist":[100.0+8*i,200.0,0.95]} for i in range(30)]
