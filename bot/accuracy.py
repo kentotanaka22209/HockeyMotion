@@ -152,14 +152,31 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
     # Spike rejection: a 1-frame landmark teleport (identity swap /
     # occlusion snap) survives low-pass as a bump and corrupts peak
     # metrics. Replace points deviating >6*MAD (min 25px) from the
-    # 5-frame rolling median with that median.
+    # 5-frame rolling median with that median (floor scales
+    # with torso length, ~18% of torso, clamped 10-60px).
+    # Scale the spike floor by torso length: a fixed 25px is too lax
+    # for small/distant subjects and too strict for close-ups.
+    torso_px = 100.0
+    if all(k in filled[0] for k in
+           ("l_shoulder", "r_shoulder", "l_hip", "r_hip")) and n:
+        lens = []
+        for i in range(n):
+            sh = 0.5 * (np.array(filled[i]["l_shoulder"][:2])
+                        + np.array(filled[i]["r_shoulder"][:2]))
+            hip = 0.5 * (np.array(filled[i]["l_hip"][:2])
+                         + np.array(filled[i]["r_hip"][:2]))
+            lens.append(float(np.linalg.norm(sh - hip)))
+        med_len = float(np.median(lens)) if lens else 0.0
+        if med_len > 0:
+            torso_px = med_len
+    spike_floor = min(60.0, max(10.0, 0.18 * torso_px))
     for key in pose_keys:
         xy=np.array([filled[i][key][:2] for i in range(n)],dtype=np.float64)
         if n>=5:
             med=np.array([np.median(xy[max(0,i-2):i+3],axis=0) for i in range(n)])
             dev=np.linalg.norm(xy-med,axis=1)
             mad=float(np.median(dev))*1.4826
-            thresh=max(25.0,6.0*mad)
+            thresh=max(spike_floor,6.0*mad)
             bad=dev>thresh
             if bad.any() and not bad.all():
                 xy[bad]=med[bad]

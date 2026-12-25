@@ -263,6 +263,25 @@ COMMANDS = [
         "type": 1,
     },
     {
+        "name": "warmup",
+        "description": "撮影前5分ウォームアップ（ジャンル別・どこでも可）",
+        "type": 1,
+        "options": [
+            {"name": "genre", "description": "【任意】動きの種類。省略で共通",
+             "type": 3, "required": False, "choices": GENRE_CHOICES},
+        ],
+    },
+    {
+        "name": "season",
+        "description": "月ごとの本数・平均・ベストを見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "milestone",
+        "description": "次の本数・スコア・継続マイルストーンを見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
         "type": 1,
