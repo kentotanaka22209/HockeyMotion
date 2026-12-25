@@ -148,8 +148,11 @@ Linuxで `libEGL.so.1` が無い環境では `libegl1 libgles2` のインスト�
   （`PRIVATE_CATEGORY_ID` 配下、@everyone拒否・本人とBotのみ許可、
   topicに `owner:<user_id>`）。中には案内と「🗑️ このチャンネルを削除」ボタン
   （`private-` で始まるチャンネルの所有者か管理者だけ削除可）。
-- **結果ボタン**: 解析結果に「📩 DMに送る」（結果Embed＋リンクをDM）と
-  「🌐 全体に共有」（`SHARE_CHANNEL_ID` へサマリー＋結果リンク投稿）。
+- **結果ボタン**: 解析結果に「📩 DMに送る」と「🌐 全体に共有」
+  （`SHARE_CHANNEL_ID` へ）。どちらもリンクではなく、GitHub Actions
+  （`.github/workflows/share.yml` + `bot/share_job.py`）がEmbedと添付ファイルを
+  実体コピーして再投稿するので、プライベートチャンネルを削除しても残る。
+  合計25MB超の添付は動画を圧縮し、それでも超える分は除外して注記する。
 - **ジャンル指定**: `/analyze` の drill はジャンル選択
   （スケート/ハンドリング/スケート+ハンドリング/シュート/パス/自動）。
   ジャンルで分類候補を絞り、軸の重み付けを切り替えて精度を上げる
