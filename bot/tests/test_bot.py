@@ -144,3 +144,67 @@ class RegisterCommandsTest(unittest.TestCase):
         names = [c["name"] for c in register_commands.COMMANDS]
         for name in ("help", "mystats", "quiz"):
             self.assertIn(name, names)
+
+
+class SecurityTest(unittest.TestCase):
+    def test_discord_cdn_allowlist(self):
+        import security
+        self.assertTrue(security.is_discord_cdn_url(
+            "https://cdn.discordapp.com/attachments/1/2/v.mp4?ex=abc"))
+        self.assertTrue(security.is_discord_cdn_url(
+            "https://media.discordapp.net/attachments/1/2/v.mp4"))
+        for bad in ["https://evil.example.com/v.mp4",
+                    "http://cdn.discordapp.com/v.mp4",
+                    "https://cdn.discordapp.com.evil.com/v.mp4",
+                    "https://169.254.169.254/latest/meta-data", "", "notaurl"]:
+            self.assertFalse(security.is_discord_cdn_url(bad), bad)
+        with self.assertRaises(ValueError):
+            security.require_discord_cdn_url("https://evil.example.com/x")
+
+    def test_youtube_allowlist(self):
+        import security
+        for good in ["https://www.youtube.com/watch?v=abc",
+                     "https://youtu.be/abc", "https://m.youtube.com/watch?v=x"]:
+            self.assertTrue(security.is_youtube_url(good), good)
+        for bad in ["https://youtube.com.evil.com/watch?v=x",
+                    "https://vimeo.com/123", "http://www.youtube.com/watch?v=x"]:
+            self.assertFalse(security.is_youtube_url(bad), bad)
+
+    def test_redact_scrubs_url_and_token(self):
+        import security
+        out = security.redact(
+            "fail https://cdn.discordapp.com/a/v.mp4?ex=secret "
+            "tok abcdefghijklmnopqrstuvwx.abcdef.abcdefghijklmnopqrstuvwxyz")
+        self.assertNotIn("cdn.discordapp.com", out)
+        self.assertNotIn("secret", out)
+        self.assertIn("[url]", out)
+
+    def test_duration_gate(self):
+        import security
+        with mock.patch.object(security, "probe_duration_sec", return_value=61.0):
+            with self.assertRaises(ValueError):
+                security.check_duration(Path("v.mp4"))
+        with mock.patch.object(security, "probe_duration_sec", return_value=15.0):
+            self.assertEqual(security.check_duration(Path("v.mp4")), 15.0)
+        with mock.patch.object(security, "probe_duration_sec", return_value=None):
+            self.assertIsNone(security.check_duration(Path("v.mp4")))
+
+
+class WarpAndNormalizeTest(unittest.TestCase):
+    def test_warp_detection(self):
+        import pipeline
+        self.assertTrue(pipeline.is_warp((100, 200), (500, 200), 1280))
+        self.assertFalse(pipeline.is_warp((100, 200), (200, 210), 1280))
+        self.assertFalse(pipeline.is_warp(None, (500, 200), 1280))
+
+    def test_dtw_features_torso_normalized(self):
+        # Same pose at 2x scale + offset must give identical features.
+        import pipeline
+        base = {k: [float(i), float(i * 2)] for i, k in
+                enumerate(pipeline._FEATURE_KEYS)}
+        base.update({"l_hip": [0.0, 0.0], "r_hip": [2.0, 0.0],
+                     "l_shoulder": [0.0, -4.0], "r_shoulder": [2.0, -4.0]})
+        scaled = {k: [v[0] * 2 + 100, v[1] * 2 + 50] for k, v in base.items()}
+        a = pipeline._features({"frames": [{"pose_norm": base}]})
+        b = pipeline._features({"frames": [{"pose_norm": scaled}]})
+        self.assertTrue((abs(a - b) < 1e-9).all())

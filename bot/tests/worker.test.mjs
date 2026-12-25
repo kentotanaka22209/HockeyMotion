@@ -69,7 +69,7 @@ test("share confirm by stranger is refused", async () => {
 test("mirror button dispatches analyze with mirror=true", async () => {
   const calls = mockFetch((url) => url.includes("history.json")
     ? { json: { entries: [{ id: "entry1", user_id: "owner1",
-        source: { video_url: "https://cdn/v.mp4", filename: "v.mp4",
+        source: { video_url: "https://cdn.discordapp.com/attachments/1/2/v.mp4", filename: "v.mp4",
                   drill: "handling", focus: "left" } }] } }
     : {});
   const c = ctx();
@@ -80,7 +80,7 @@ test("mirror button dispatches analyze with mirror=true", async () => {
   assert.ok(dispatch, "analyze.yml dispatched");
   const inputs = JSON.parse(dispatch.opts.body).inputs;
   assert.equal(inputs.mirror, "true");
-  assert.equal(inputs.video_url, "https://cdn/v.mp4");
+  assert.equal(inputs.video_url, "https://cdn.discordapp.com/attachments/1/2/v.mp4");
   assert.equal(inputs.channel_id, "chan1");
 });
 
@@ -200,4 +200,29 @@ test("graph button dispatches graph.yml for owner only", async () => {
     interaction("result:graph:entry1:stickhandling:80:owner1", "stranger"),
     ctx()));
   assert.match(denied.data.content, /所有者か管理者/);
+});
+
+test("URL allowlists: discord CDN / youtube only", () => {
+  assert.ok(__test.isDiscordCdnUrl("https://cdn.discordapp.com/a/v.mp4?ex=x"));
+  assert.ok(__test.isDiscordCdnUrl("https://media.discordapp.net/a/v.mp4"));
+  assert.ok(!__test.isDiscordCdnUrl("https://evil.com/v.mp4"));
+  assert.ok(!__test.isDiscordCdnUrl("http://cdn.discordapp.com/v.mp4"));
+  assert.ok(!__test.isDiscordCdnUrl("https://cdn.discordapp.com.evil.com/v.mp4"));
+  assert.ok(__test.isYoutubeUrl("https://www.youtube.com/watch?v=x"));
+  assert.ok(__test.isYoutubeUrl("https://youtu.be/x"));
+  assert.ok(!__test.isYoutubeUrl("https://youtube.com.evil.com/watch?v=x"));
+});
+
+test("daily quota: 100/day global, admin exempt, resets next day", async () => {
+  const env = { ADMIN_USER_ID: "admin1" };
+  const inter = (user) => ({ member: { user: { id: user } } });
+  const day1 = new Date("2026-12-25T10:00:00Z");
+  // quota state is module-global; exhaust whatever remains today
+  let blocked = null;
+  for (let i = 0; i < 200 && !blocked; i++)
+    blocked = __test.checkDailyQuota(env, inter("u" + i), day1);
+  assert.ok(blocked, "quota must block after 100");
+  assert.equal(__test.checkDailyQuota(env, inter("admin1"), day1), null);
+  assert.equal(__test.checkDailyQuota(env, inter("u0"),
+    new Date("2026-12-26T10:00:00Z")), null);
 });
