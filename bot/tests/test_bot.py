@@ -1498,3 +1498,69 @@ class BoneLengthTest(unittest.TestCase):
         d=math.hypot(out[15]["l_wrist"][0]-out[15]["l_elbow"][0],
                      out[15]["l_wrist"][1]-out[15]["l_elbow"][1])
         self.assertLess(d,75)  # median 40 -> cap 60 + smoothing slack
+
+class CommandDefinitionAuditTest(unittest.TestCase):
+    def test_discord_registration_rules(self):
+        # Discord rejects the whole PUT (400) if any definition breaks
+        # its schema, so validate every rule locally: name pattern,
+        # no subcommand/group mixing, required-before-optional,
+        # choice/option caps, and value bounds.
+        import re
+        import register_commands
+        name_re = re.compile(r"^[a-z0-9_-]{1,32}$")
+        seen = set()
+        for cmd in register_commands.COMMANDS:
+            self.assertRegex(cmd["name"], name_re)
+            self.assertNotIn(cmd["name"], seen)
+            seen.add(cmd["name"])
+            self.assertEqual(cmd.get("type", 1), 1, cmd["name"])
+            self.assertTrue(1 <= len(cmd["description"]) <= 100)
+            opts = cmd.get("options", [])
+            self.assertLessEqual(len(opts), 25, cmd["name"])
+            types = [o["type"] for o in opts]
+            # Subcommands (1) / groups (2) must never mix with leaf
+            # options; this bot uses none at all.
+            self.assertNotIn(1, types, cmd["name"])
+            self.assertNotIn(2, types, cmd["name"])
+            opt_names = [o["name"] for o in opts]
+            self.assertEqual(len(opt_names), len(set(opt_names)),
+                             cmd["name"])
+            seen_optional = False
+            for o in opts:
+                self.assertRegex(o["name"], name_re)
+                self.assertTrue(1 <= len(o["description"]) <= 100)
+                if o.get("required"):
+                    self.assertFalse(seen_optional,
+                                     f"{cmd['name']}.{o['name']}")
+                else:
+                    seen_optional = True
+                choices = o.get("choices", [])
+                self.assertLessEqual(len(choices), 25)
+                for c in choices:
+                    self.assertTrue(1 <= len(c["name"]) <= 100)
+                    self.assertTrue(1 <= len(str(c["value"])) <= 100)
+                if "min_value" in o and "max_value" in o:
+                    self.assertLessEqual(o["min_value"], o["max_value"])
+                if "max_length" in o:
+                    self.assertTrue(1 <= o["max_length"] <= 6000)
+                if "min_length" in o and "max_length" in o:
+                    self.assertLessEqual(o["min_length"],
+                                         o["max_length"])
+
+class ConfidenceSpikeTest(unittest.TestCase):
+    def test_low_visibility_moderate_spike_removed(self):
+        # 22px jump at vis 0.55: under the plain floor for a large
+        # subject, but low visibility makes it a likely snap.
+        import accuracy
+        keys=["l_wrist","l_shoulder","r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(30):
+            raw.append({"l_wrist":[100.0+i,200.0,0.95],
+                        "l_shoulder":[90.0,100.0,0.95],
+                        "r_shoulder":[190.0,100.0,0.95],
+                        "l_hip":[95.0,300.0,0.95],
+                        "r_hip":[185.0,300.0,0.95]})
+        raw[15]["l_wrist"]=[137.0,200.0,0.55]
+        out=accuracy.refine_poses(raw,keys,30)
+        self.assertLess(abs(out[15]["l_wrist"][0]-115),10)
+

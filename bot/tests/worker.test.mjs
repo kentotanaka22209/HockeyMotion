@@ -1132,3 +1132,20 @@ test("improve first5 vs last5", () => {
   assert.match(text,/\+20\.0点/); assert.match(text,/一番伸びたのは\*\*姿勢・膝\*\*/);
   assert.match(__test.improveLines(rows.slice(0,3)).join("\n"),/6本以上/);
 });
+
+test("tags frequency and average", () => {
+  const rows=[{overall:80,tags:["試合前","膝"]},{overall:90,tags:["試合前"]},{overall:70,tags:[]}];
+  const text=__test.tagLines(rows).join("\n");
+  assert.match(text,/#試合前 █{2} 2本 平均85\.0点 ベスト90点/);
+  assert.match(__test.tagLines([]).join("\n"),/まだありません/);
+});
+
+test("recent latest with same-technique delta", () => {
+  const rows=[{overall:70,technique:"crossover",ts:"2026-12-24T01:00:00Z",weak_axis:"vision"},
+              {overall:80,technique:"wrist_shot",ts:"2026-12-25T01:00:00Z"},
+              {overall:85,technique:"crossover",ts:"2026-12-26T01:00:00Z",weak_axis:"stance"}];
+  const text=__test.recentLines(rows).join("\n");
+  assert.match(text,/クロスオーバー\*\* 85点（同種目 前回比 \+15点） 弱点:姿勢・膝/);
+  assert.ok(text.indexOf("85点")<text.indexOf("70点"));
+  assert.match(__test.recentLines([]).join("\n"),/まだありません/);
+});
