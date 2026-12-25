@@ -202,6 +202,21 @@ def refine_poses(raw: List[Optional[Dict]], pose_keys: List[str],
                     i=j
             for i in range(n):
                 filled[i][key]=[float(xy[i][0]),float(xy[i][1]),filled[i][key][2]]
+    # Acceleration (jerk) spike rejection: an isolated frame whose
+    # second difference dwarfs the series MAD is a detection snap,
+    # not anatomy (real release accelerates over several frames).
+    # Replace it with the neighbour midpoint before velocity clamp.
+    for key in pose_keys:
+        xy=np.array([filled[i][key][:2] for i in range(n)],dtype=np.float64)
+        if n>=5:
+            acc=np.linalg.norm(xy[2:]-2*xy[1:-1]+xy[:-2],axis=1)
+            mad=float(np.median(acc))*1.4826
+            thresh=max(1.2*spike_floor,10.0*mad)
+            for j in range(len(acc)):
+                if acc[j]>thresh:
+                    i=j+1
+                    xy[i]=0.5*(xy[i-1]+xy[i+1])
+                    filled[i][key]=[float(xy[i][0]),float(xy[i][1]),filled[i][key][2]]
     # Velocity clamp: a landmark cannot teleport faster than a
     # body-scaled step per frame. Sustained fast motion (wrist in a
     # shot) gets a generous cap; torso keys are slow by anatomy.

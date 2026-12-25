@@ -116,7 +116,7 @@ PANELS = {
         "・`/plan` — 7日間の練習プラン\n"
         "・`/season` — 月別サマリー ／ `/milestone` — 次の目標\n"
         "・`/calendar` — 28日活動カレンダー ／ `/export` — 直近30本CSV\n"
-        "・`/sessions` — 日別セッション ／ `/peak` — ピーク記録 ／ `/volume` — 練習量 ／ `/recovery` — 休み方の目安 ／ `/distribution` — スコア分布\n"
+        "・`/sessions` — 日別セッション ／ `/peak` — ピーク記録 ／ `/volume` — 練習量 ／ `/recovery` — 休み方の目安 ／ `/distribution` — スコア分布 ／ `/weekday` — 曜日別 ／ `/balance` — 種目バランス\n"
         "・`/warmup` — 撮影前5分ウォームアップ\n"
         "・`/badge` — 実績バッジ\n"
         "・`/checklist` — 撮影前チェック（どこでも可）\n\n"

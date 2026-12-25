@@ -317,6 +317,16 @@ COMMANDS = [
         "type": 1,
     },
     {
+        "name": "weekday",
+        "description": "曜日ごとの本数・平均点を見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "balance",
+        "description": "種目ごとの本数割合・平均を見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
         "type": 1,
