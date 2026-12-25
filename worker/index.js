@@ -175,6 +175,19 @@ function button(customId, label, style = 1) {
   return { type: 2, style, label, custom_id: customId };
 }
 function actionRow(...buttons) { return { type: 1, components: buttons }; }
+function genreSelect() {
+  return { type: 1, components: [{
+    type: 3, custom_id: "panel:genre",
+    placeholder: "ジャンルを選ぶ（解析精度UP）",
+    options: [
+      { label: "⛸️ スケート", value: "skate" },
+      { label: "🏒 ハンドリング", value: "handling" },
+      { label: "⛸️🏒 スケート+ハンドリング", value: "skate_handling" },
+      { label: "🥅 シュート", value: "shooting" },
+      { label: "🎯 パス", value: "passing" },
+      { label: "🤖 自動判定", value: "auto" },
+    ] }] };
+}
 function userId(interaction) {
   return interaction.member?.user?.id ?? interaction.user?.id ?? "";
 }
@@ -333,7 +346,8 @@ async function createPrivateChannel(env, interaction) {
       "`/analyze` に動画を添付すると、結果はこのチャンネルのスレッドに返ります。" +
       "ジャンル（スケート/ハンドリング等）を指定すると精度が上がります。\n" +
       "終わったら下のボタンで削除できます。",
-    components: [actionRow(button("private:delete", "🗑️ このチャンネルを削除", 4))],
+    components: [genreSelect(),
+      actionRow(button("private:delete", "🗑️ このチャンネルを削除", 4))],
   });
   return { content: `🔒 プライベートチャンネルを作りました: <#${channel.id}>` };
 }
@@ -354,22 +368,24 @@ async function deletePrivateChannel(env, interaction) {
 // Share/DM copies the actual result (embeds + files re-uploaded) via
 // GitHub Actions (bot/share_job.py), instead of linking to the source
 // thread — so deleting the private channel does not break the shared post.
-async function dispatchCopy(env, interaction, mode) {
+async function dispatchCopy(env, interaction, mode, source = null) {
   if (mode === "share" && !env.SHARE_CHANNEL_ID) {
     return { content: "⚙️ Worker変数 `SHARE_CHANNEL_ID`（共有先チャンネルID）が未設定です。" };
   }
-  if (!interaction.channel_id || !interaction.message?.id) {
+  const srcChannel = source?.channelId ?? interaction.channel_id;
+  const srcMessage = source?.messageId ?? interaction.message?.id;
+  if (!srcChannel || !srcMessage) {
     return { content: "元メッセージを特定できませんでした。" };
   }
   const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
   const inputs = {
     mode,
-    source_channel_id: interaction.channel_id,
-    source_message_id: interaction.message.id,
+    source_channel_id: srcChannel,
+    source_message_id: srcMessage,
     target_channel_id: mode === "share" ? String(env.SHARE_CHANNEL_ID) : "",
     user_id: userId(interaction),
-    // custom_id: result:dm|share:<entryId>:<technique>:<score>
-    entry_ref: String(interaction.data.custom_id).split(":").slice(2).join(":"),
+    entry_ref: source?.entryRef ??
+      String(interaction.data.custom_id).split(":").slice(2).join(":"),
     application_id: interaction.application_id ?? "",
     interaction_token: interaction.token ?? "",
   };
@@ -389,6 +405,78 @@ async function dispatchCopy(env, interaction, mode) {
   return { content: mode === "dm"
     ? "📩 DMへコピー送信中です（数十秒かかります）…"
     : `🌐 <#${env.SHARE_CHANNEL_ID}> へコピー共有中です（数十秒かかります）…` };
+}
+
+// Share needs one confirmation tap (ephemeral). The confirm button
+// carries the ORIGINAL channel/message ids because the confirm message
+// itself is ephemeral and not the result message.
+// custom_id: result:share-ok:<channelId>:<messageId>:<entryId>:<ownerId>
+function shareConfirm(env, interaction) {
+  const parts = String(interaction.data.custom_id).split(":");
+  const ref = parts.slice(2).join(":");
+  const owner = parts[5] ?? userId(interaction);
+  const okId = `result:share-ok:${interaction.channel_id}:` +
+    `${interaction.message?.id}:${parts[2]}:${owner}`;
+  if (okId.length > 100) { // fall back to immediate share
+    return deferredWork(ctxRef.current, interaction,
+      () => dispatchCopy(env, interaction, "share"));
+  }
+  return jsonResponse({ type: RESPONSE_MESSAGE, data: {
+    flags: EPHEMERAL,
+    content: `🌐 この結果を <#${env.SHARE_CHANNEL_ID || "?"}> に全体共有しますか？` +
+      "（実体コピーなので、プライベートを消しても残ります）",
+    components: [actionRow(
+      button(okId, "🌐 共有する", 3),
+      button("result:share-cancel", "やめる", 2))],
+  }});
+}
+// ctx is threaded through handleComponent; shareConfirm needs it only
+// for the >100-char fallback path.
+const ctxRef = { current: null };
+
+async function dispatchMirror(env, interaction) {
+  const entryId = String(interaction.data.custom_id).split(":")[2];
+  let entry = null;
+  try {
+    entry = ((await fetchHistory(env)).entries ?? [])
+      .find(e => e.id === entryId) ?? null;
+  } catch { /* handled below */ }
+  const src = entry?.source;
+  if (!src?.video_url) {
+    return { content: "元動画の情報がありません（旧結果、またはURL期限切れ）。" +
+      "`/analyze` で動画を再アップロードしてください。" };
+  }
+  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
+  const inputs = {
+    command: "analyze",
+    video_url: src.video_url,
+    filename: src.filename ?? "video.mp4",
+    youtube_url: "",
+    drill: src.drill ?? "",
+    start: src.start ?? "", end: src.end ?? "",
+    focus: src.focus ?? "center",
+    mirror: src.mirror ? "" : "true",  // toggle: mirror of mirror = original
+    channel_id: interaction.channel_id ?? "",
+    guild_id: interaction.guild_id ?? "",
+    application_id: interaction.application_id ?? "",
+    interaction_token: interaction.token ?? "",
+    user_id: userId(interaction),
+  };
+  const resp = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/` +
+    `${env.GH_WORKFLOW || "analyze.yml"}/dispatches`,
+    { method: "POST",
+      headers: { authorization: `Bearer ${env.GH_TOKEN}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "hockeymotion-discord-worker",
+        "content-type": "application/json" },
+      body: JSON.stringify({ ref: env.GH_REF || "main", inputs }) });
+  if (!resp.ok) {
+    const detail = (await resp.text()).slice(0, 200);
+    return { content: `❌ 反転再解析の起動に失敗しました (GitHub API ${resp.status}) ${detail}` };
+  }
+  return { content: "🔁 L/R反転で再解析中です（利き手入替、数分かかります）…" };
 }
 
 // ---- Admin panel ----
@@ -475,7 +563,34 @@ async function dispatchAdmin(env, interaction, action) {
 }
 
 function handleComponent(env, interaction, ctx) {
+  ctxRef.current = ctx;
   const id = String(interaction.data?.custom_id ?? "");
+  if (id === "panel:genre") {
+    const genre = interaction.data?.values?.[0] ?? "auto";
+    return ephemeral(
+      `ジャンル「${GENRE_LABELS[genre] ?? genre}」を選びました。\n` +
+      `このチャンネルで \`/analyze\` に動画を添付し、drill に ` +
+      `**${genre}** を指定してください（選択はコマンド側で確定します）。`);
+  }
+  if (id === "result:share-cancel") {
+    return jsonResponse({ type: 7, data: {
+      content: "共有をやめました。", components: [] } });
+  }
+  if (id.startsWith("result:share-ok:")) {
+    const [, , channelId, messageId, entryId, owner] = id.split(":");
+    if (!isAdmin(env, interaction) && owner &&
+        owner !== userId(interaction)) {
+      return ephemeral("この結果の所有者か管理者だけが使えます。");
+    }
+    return deferredWork(ctx, interaction, () => dispatchCopy(
+      env, interaction, "share",
+      { channelId, messageId, entryRef: entryId }));
+  }
+  if (id.startsWith("result:mirror:")) {
+    return (async () => await checkResultOwner(env, interaction) ??
+      deferredWork(ctx, interaction,
+        () => dispatchMirror(env, interaction)))();
+  }
   if (id === "panel:private") {
     return needToken(env) ?? deferredWork(ctx, interaction,
       () => createPrivateChannel(env, interaction));
@@ -486,9 +601,14 @@ function handleComponent(env, interaction, ctx) {
   }
   if (id.startsWith("result:dm:") || id.startsWith("result:share:")) {
     const mode = id.startsWith("result:dm:") ? "dm" : "share";
-    return (async () => await checkResultOwner(env, interaction) ??
-      deferredWork(ctx, interaction,
-        () => dispatchCopy(env, interaction, mode)))();
+    return (async () => {
+      const denied = await checkResultOwner(env, interaction);
+      if (denied) return denied;
+      // Share gets one confirmation tap; DM is private, run directly.
+      if (mode === "share") return shareConfirm(env, interaction);
+      return deferredWork(ctx, interaction,
+        () => dispatchCopy(env, interaction, mode));
+    })();
   }
   if (id.startsWith("admin:")) {
     if (!isAdmin(env, interaction)) return ephemeral("管理者だけが使えます。");
@@ -580,3 +700,6 @@ export default {
     });
   },
 };
+
+export const __test = { handleComponent, handleModal, checkResultOwner,
+  dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature };
