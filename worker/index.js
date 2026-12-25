@@ -238,8 +238,46 @@ function deferredWork(ctx, interaction, work) {
 const analyzeCooldown = new Map();
 const COOLDOWN_MS = 60_000;
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+// URL allowlists (SSRF guard, mirrored in bot/security.py): video
+// attachments only from Discord CDN, /iq only YouTube hosts.
+const DISCORD_CDN_HOSTS = new Set(["cdn.discordapp.com", "media.discordapp.net"]);
+const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com",
+  "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be",
+  "youtube-nocookie.com", "www.youtube-nocookie.com"]);
+function urlHostAllowed(url, hosts) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && hosts.has(u.hostname.toLowerCase());
+  } catch { return false; }
+}
+const isDiscordCdnUrl = (url) => urlHostAllowed(url, DISCORD_CDN_HOSTS);
+const isYoutubeUrl = (url) => urlHostAllowed(url, YOUTUBE_HOSTS);
+
+// Global daily quota (best effort, in-memory per isolate): 100
+// dispatched jobs/day across all users; admin exempt.
+const DAILY_QUOTA = 100;
+let quotaDay = "";
+let quotaCount = 0;
+function checkDailyQuota(env, interaction, now = new Date()) {
+  if (isAdmin(env, interaction)) return null;
+  const day = now.toISOString().slice(0, 10);
+  if (day !== quotaDay) { quotaDay = day; quotaCount = 0; }
+  if (quotaCount >= DAILY_QUOTA) return ephemeral(
+    "本日の解析上限（100件）に達しました。明日また試してください。");
+  quotaCount += 1;
+  return null;
+}
+
 function checkAnalyzeGate(env, interaction) {
-  const { video } = parseOptions(interaction);
+  const { opts, video } = parseOptions(interaction);
+  if (video && !isDiscordCdnUrl(video.url)) {
+    return ephemeral("❌ 動画URLが許可されていません。" +
+      "Discordに添付した動画を使ってください。");
+  }
+  if (interaction.data?.name === "iq" && opts.youtube_url &&
+      !isYoutubeUrl(opts.youtube_url)) {
+    return ephemeral("❌ YouTubeのURLを指定してください（youtube.com / youtu.be）。");
+  }
   if (video) {
     if (video.content_type && !video.content_type.startsWith("video/")) {
       return ephemeral(`❌ 動画ファイルではありません（${video.content_type}）。` +
@@ -571,6 +609,9 @@ async function dispatchMirror(env, interaction) {
       .find(e => e.id === entryId) ?? null;
   } catch { /* handled below */ }
   const src = entry?.source;
+  if (src?.video_url && !isDiscordCdnUrl(src.video_url)) {
+    return { content: "元動画URLが許可されていません。再アップロードしてください。" };
+  }
   if (!src?.video_url) {
     return { content: "元動画の情報がありません（旧結果、またはURL期限切れ）。" +
       "`/analyze` で動画を再アップロードしてください。" };
@@ -827,9 +868,9 @@ export default {
     }
     if (interaction.type === INTERACTION_COMMAND &&
         KNOWN_COMMANDS.has(interaction.data?.name)) {
-      if (interaction.data.name === "analyze" ||
-          interaction.data.name === "match") {
-        const gate = checkAnalyzeGate(env, interaction);
+      {
+        const gate = checkAnalyzeGate(env, interaction) ??
+          checkDailyQuota(env, interaction);
         if (gate) return gate;
       }
       // Ack within Discord's 3s window; analysis runs on GitHub Actions.
@@ -845,4 +886,5 @@ export default {
 
 export const __test = { handleComponent, handleModal, checkResultOwner,
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
-  dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature };
+  dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature,
+  isDiscordCdnUrl, isYoutubeUrl, checkDailyQuota, checkAnalyzeGate };
