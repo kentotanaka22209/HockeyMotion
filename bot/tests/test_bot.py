@@ -1802,3 +1802,32 @@ class RedactCerebrasSentryTest(unittest.TestCase):
                               + " phx_" + "c" * 24 + " xaat-" + "d" * 24)
         for frag in ("csk-aaa", "sntrys_", "phx_", "xaat-"):
             self.assertNotIn(frag, out)
+
+
+class WholeLimbStretchTest(unittest.TestCase):
+    def test_arm_snap_together_pulled_back(self):
+        import accuracy, math
+        keys=["l_shoulder","l_elbow","l_wrist",
+              "r_shoulder","l_hip","r_hip"]
+        raw=[]
+        for i in range(15):
+            elbow=[90.0,200.0,0.95]; wrist=[90.0,300.0,0.95]
+            if i==7:  # elbow+wrist snap together (stick / other player)
+                elbow=[90.0,700.0,0.95]; wrist=[90.0,800.0,0.95]
+            raw.append({"l_shoulder":[90.0,100.0,0.95],"l_elbow":elbow,
+                        "l_wrist":wrist,"r_shoulder":[190.0,100.0,0.95],
+                        "l_hip":[95.0,300.0,0.95],"r_hip":[185.0,300.0,0.95]})
+        out=accuracy.refine_poses(raw,keys,30.0)
+        d=math.hypot(out[7]["l_wrist"][0]-out[7]["l_shoulder"][0],
+                     out[7]["l_wrist"][1]-out[7]["l_shoulder"][1])
+        # straight-arm length 200 -> cap 260, smoothing slack
+        self.assertLess(d,290)
+
+
+class RedactOpenRouterVoyageTest(unittest.TestCase):
+    def test_redact(self):
+        import security
+        out = security.redact("sk-or-v1-" + "a" * 24 + " pa-" + "b" * 24
+                              + " jina_" + "c" * 24 + " tvly-" + "d" * 24)
+        for frag in ("sk-or-", "pa-bbb", "jina_", "tvly-"):
+            self.assertNotIn(frag, out)

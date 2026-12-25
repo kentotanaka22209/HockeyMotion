@@ -1424,3 +1424,49 @@ test("handmix/tagrate/promix ignore malformed history values", () => {
   assert.match(__test.tagrateLines(rows).join("\n"),/タグ付き: \*\*0\/5本（0%）\*\*/);
   assert.match(__test.promixLines(rows).join("\n"),/不明: \*\*100%\*\*/);
 });
+
+test("prouseLines pro reference share", () => {
+  const rows=[...Array(7)].map(()=>({overall:70,pro_label:"Zubov",pro_mode:"auto"}))
+    .concat([...Array(3)].map(()=>({overall:60,pro_label:"Pexels A",pro_mode:"template"})));
+  const out=__test.prouseLines(rows).join("\n");
+  assert.match(out,/Zubov: \*\*70%\*\*（7本・平均70\.0点）/);
+  assert.match(out,/同じプロとの比較が中心/);
+});
+
+test("detecttrendLines detection trend", () => {
+  const rows=Array.from({length:8},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,
+    overall:70,detection_rate:i<4?0.6:0.95}));
+  const out=__test.detecttrendLines(rows).join("\n");
+  assert.match(out,/骨格検出率: 60% → \*\*95%\*\*（\+35pt）/);
+  assert.match(out,/検出は安定/);
+});
+
+test("archiveLines record completeness", () => {
+  const rows=Array.from({length:5},(_,i)=>({overall:70,
+    message_url:"https://discord.com/channels/1/2/3",
+    source:{video_url:"https://cdn.discordapp.com/x.mp4"},
+    tags:i<2?["氷上"]:[]}));
+  const out=__test.archiveLines(rows).join("\n");
+  assert.match(out,/結果リンクあり: \*\*5\/5本（100%）\*\*/);
+  assert.match(out,/タグ付き: \*\*2\/5本（40%）\*\*/);
+  assert.match(out,/記録はほぼ完全/);
+});
+
+test("strongtrendLines strongest axis trend", () => {
+  const rows=Array.from({length:8},(_,i)=>({ts:`2026-12-0${i+1}T03:00:00Z`,
+    overall:70,axes:{stance:i<4?70:85,vision:60}}));
+  const out=__test.strongtrendLines(rows).join("\n");
+  assert.match(out,/姿勢・膝: 70→\*\*85点\*\*（\+15\.0）/);
+  assert.match(out,/強みがまだ伸びてる/);
+});
+
+test("prototype keys in history do not crash or miscount", () => {
+  const rows=[...Array(5)].map(()=>({overall:70,technique:"__proto__",
+    pro_label:"__proto__",pro_mode:"constructor",reliability:"constructor",
+    genre:"__proto__",ts:"2026-12-01T03:00:00Z"}));
+  assert.match(__test.prouseLines(rows).join("\n"),/__proto__: \*\*100%\*\*/);
+  assert.match(__test.promixLines(rows).join("\n"),/不明: \*\*100%\*\*/);
+  assert.match(__test.qualityLines(rows).join("\n"),/不明 5本/);
+  assert.doesNotThrow(()=>__test.rangeLines(rows));
+  assert.doesNotThrow(()=>__test.genremixLines(rows));
+});
