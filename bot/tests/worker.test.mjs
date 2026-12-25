@@ -246,3 +246,32 @@ test("leaderboard: per-user best TOP5, ephemeral, no links", async () => {
   assert.doesNotMatch(desc, /secret/);  // no private result links
   assert.doesNotMatch(desc, /クロスオーバー/); // drill filter
 });
+
+test("quiz answer dispatches quiz.yml score recording", async () => {
+  const calls = mockFetch((url) => url.includes("quiz.json") ? { json: QUIZ } : {});
+  const c = ctx();
+  const ok = await body(await __test.answerQuiz(ENV,
+    interaction("quiz:ans:q01:1"), c));
+  assert.match(ok.data.embeds[0].title, /正解/);
+  await Promise.all(c.pending);
+  const dispatch = calls.find(x => x.url.includes("quiz.yml"));
+  assert.ok(dispatch, "quiz.yml dispatched");
+  const inputs = JSON.parse(dispatch.opts.body).inputs;
+  assert.deepEqual(inputs, { user_id: "owner1", quiz_id: "q01", correct: "true" });
+});
+
+test("mystats includes quiz record", async () => {
+  mockFetch((url) => {
+    if (url.includes("quiz_scores.json")) return { json: { entries: [
+      { user_id: "owner1", quiz_id: "q01", correct: true, ts: "2026-12-24T00:00:00Z" },
+      { user_id: "owner1", quiz_id: "q02", correct: false, ts: "2026-12-24T00:00:00Z" },
+      { user_id: "other", quiz_id: "q01", correct: true, ts: "2026-12-24T00:00:00Z" },
+    ] } };
+    if (url.includes("history.json")) return { json: { entries: [
+      { user_id: "owner1", technique: "crossover", overall: 77, ts: "2026-12-24T00:00:00Z" },
+    ] } };
+    return {};
+  });
+  const data = await body(await __test.handleMystats(ENV, command("mystats")));
+  assert.match(data.data.embeds[0].description, /クイズ: 2問・正解1問（正答率 50%）/);
+});

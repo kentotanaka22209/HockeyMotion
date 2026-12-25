@@ -314,3 +314,83 @@ class LeaderboardCommandTest(unittest.TestCase):
         import register_commands
         names = [c["name"] for c in register_commands.COMMANDS]
         self.assertIn("leaderboard", names)
+
+
+class QuizScoresTest(unittest.TestCase):
+    def test_record_and_summarize(self):
+        import tempfile
+        import quiz_scores
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "quiz_scores.json"
+            quiz_scores.record("u1", "q01", True, path)
+            quiz_scores.record("u1", "q02", False, path)
+            quiz_scores.record("u2", "q01", True, path)
+            entries = quiz_scores.load(path)
+            self.assertEqual(len(entries), 3)
+            s = quiz_scores.summarize(entries, "u1")
+            self.assertEqual(s, {"answered": 2, "correct": 1, "rate": 0.5})
+            self.assertIsNone(quiz_scores.summarize(entries, "zzz")["rate"])
+
+    def test_quiz_job_cli(self):
+        import tempfile
+        import quiz_job
+        import quiz_scores
+        with tempfile.TemporaryDirectory() as td:
+            path = str(Path(td) / "quiz_scores.json")
+            rc = quiz_job.main(["--user-id", "u1", "--quiz-id", "q01",
+                                "--correct", "true", "--path", path])
+            self.assertEqual(rc, 0)
+            entries = quiz_scores.load(Path(path))
+            self.assertEqual(entries[0]["correct"], True)
+            self.assertEqual(quiz_job.main(["--path", path]), 1)
+
+
+class HandAndCaptureTest(unittest.TestCase):
+    def test_analyze_hand_option_registered(self):
+        import register_commands
+        analyze = next(c for c in register_commands.COMMANDS
+                       if c["name"] == "analyze")
+        hand = next(o for o in analyze["options"] if o["name"] == "hand")
+        self.assertEqual([c["value"] for c in hand["choices"]],
+                         ["right", "left"])
+
+    def test_capture_memo_and_embed_field(self):
+        import run_job
+        result = {"detection_rate": 0.92, "detected": 92, "frame_count": 100,
+                  "duration_sec": 5.5, "genre": "skate_handling",
+                  "hand": "left", "mirror": False}
+        memo = run_job.capture_memo(result)
+        self.assertIn("検出率 92%", memo)
+        self.assertIn("尺 約5.5秒", memo)
+        self.assertIn("スケート+ハンドリング", memo)
+        self.assertIn("左利き", memo)
+        embed = run_job.result_embed(80, False, 75, "cues", "視野", memo)
+        self.assertEqual(len(embed["fields"]), 4)
+        self.assertIn("撮影条件", embed["fields"][3]["name"])
+        # without capture the embed keeps the original 3 fields
+        self.assertEqual(len(run_job.result_embed(
+            80, False, 75, "cues", "視野")["fields"]), 3)
+
+
+class WeeklyQuizLeaderboardTest(unittest.TestCase):
+    def test_summary_includes_quiz_and_leaderboard(self):
+        from datetime import datetime, timezone
+        import weekly
+        now = datetime(2026, 12, 25, tzinfo=timezone.utc)
+        entries = [{"technique": "wrist_shot", "overall": 88,
+                    "user_id": "a", "ts": "2026-12-24T00:00:00+00:00"},
+                   {"technique": "wrist_shot", "overall": 95,
+                    "user_id": "b", "ts": "2026-12-24T00:00:00+00:00"}]
+        quiz = [{"user_id": "a", "quiz_id": "q01", "correct": True,
+                 "ts": "2026-12-24T00:00:00+00:00"},
+                {"user_id": "a", "quiz_id": "q02", "correct": False,
+                 "ts": "2026-12-24T00:00:00+00:00"},
+                {"user_id": "b", "quiz_id": "q01", "correct": True,
+                 "ts": "2026-12-01T00:00:00+00:00"}]  # last week: excluded
+        text = weekly.summary_text(entries, now, quiz)
+        self.assertIn("リーダーボード", text)
+        self.assertIn("<@b> 95点", text)
+        self.assertIn("今週のクイズ: 2問・正解1問", text)
+        self.assertIn("クイズ最多正解: <@a> 1問", text)
+        # no quiz data -> no quiz lines, still works
+        self.assertNotIn("クイズ", weekly.summary_text(entries, now))
