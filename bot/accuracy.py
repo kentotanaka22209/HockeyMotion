@@ -380,7 +380,12 @@ def shooting_metrics(poses: List[Dict], tracks: List[Dict], fps: float,
                            + np.array(p["r_hip"][:2])) for p in poses],
                    dtype=np.float64)
     bot_s = zero_phase_filter(bot, fps, CUTOFF_WRIST_HZ)
-    vel = np.linalg.norm(np.gradient(bot_s, axis=0), axis=1) * fps / torso
+    vel_raw = np.linalg.norm(np.gradient(bot_s, axis=0), axis=1) * fps / torso
+    # 3-frame rolling median: one-frame landmark snaps can otherwise
+    # become the "release" and inflate peak speed. Median keeps the
+    # real release plateau while rejecting isolated spikes.
+    vel = np.array([np.median(vel_raw[max(0, i - 1):i + 2])
+                    for i in range(len(vel_raw))])
     lo, hi = max(1, int(n * 0.08)), max(2, int(n * 0.97))
     release = lo + int(np.argmax(vel[lo:hi]))
     peak = float(vel[release])
@@ -468,7 +473,7 @@ def shooting_text(metrics: Optional[Dict]) -> str:
 
 
 def reliability_grade(detection_rate: float, frame_count: int,
-                      puck_rate=None) -> Dict:
+                      puck_rate=None, mean_visibility=None) -> Dict:
     """Human-readable confidence in this analysis.
 
     Score trust depends mostly on pose detection coverage and clip
@@ -478,15 +483,19 @@ def reliability_grade(detection_rate: float, frame_count: int,
     """
     rate = max(0.0, min(1.0, float(detection_rate or 0.0)))
     frames = int(frame_count or 0)
-    if rate >= 0.9 and frames >= 60:
+    vis = None if mean_visibility is None else max(
+        0.0, min(1.0, float(mean_visibility)))
+    if rate >= 0.9 and frames >= 60 and (vis is None or vis >= 0.65):
         grade, note = "高", "骨格検出が安定しています"
-    elif rate >= 0.7 and frames >= 30:
+    elif rate >= 0.7 and frames >= 30 and (vis is None or vis >= 0.45):
         grade, note = "中", "概ね信頼できます。全身が大きく映るとさらに安定します"
     else:
         grade, note = "低", "参考値です。全身が画面いっぱいに映る動画で再解析がおすすめ"
     # Score uncertainty band: poor detection / short clips widen it.
     margin = 3 if grade == "高" else 6 if grade == "中" else 12
     label = f"信頼度 {grade}（スコア±{margin}点目安）"
+    if vis is not None:
+        label += f"（関節信頼度 {vis:.0%}）"
     if puck_rate is not None:
         label += f"（パック追跡 {float(puck_rate):.0%}）"
     return {"grade": grade, "label": label, "note": note, "score_margin": margin}

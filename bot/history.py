@@ -6,6 +6,7 @@ The Worker reads this file via GitHub raw for /pb; weekly.py graphs it.
 from __future__ import annotations
 
 import json
+import math
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,12 +36,27 @@ def load(path: Path = DEFAULT_PATH) -> List[Dict]:
             continue
         if not e.get("ts") or not e.get("technique"):
             continue
+        if isinstance(e.get("overall"), bool):
+            continue
         try:
-            e = {**e, "overall": float(e["overall"])}
-            if e["overall"] == int(e["overall"]):
-                e["overall"] = int(e["overall"])
+            overall = float(e["overall"])
         except (KeyError, TypeError, ValueError):
             continue
+        if not math.isfinite(overall) or not 0 <= overall <= 100:
+            continue
+        axes = e.get("axes") if isinstance(e.get("axes"), dict) else {}
+        clean_axes = {}
+        for k, v in axes.items():
+            if isinstance(v, bool):
+                continue
+            try:
+                fv = float(v)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(fv):
+                clean_axes[str(k)] = max(0.0, min(100.0, fv))
+        e = {**e, "overall": int(overall) if overall == int(overall) else overall,
+             "axes": clean_axes, "tags": parse_tags(e.get("tags"))}
         out.append(e)
     return out
 

@@ -741,8 +741,16 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
     doc["meta"]["classify_runner_up"] = runner_up
     doc["meta"]["puck_detection_rate"] = (
         puck_track["rate"] if puck_track else None)
+    _vis_keys = ("l_shoulder", "r_shoulder", "l_hip", "r_hip",
+                 "l_knee", "r_knee", "l_wrist", "r_wrist")
+    _vis = [float(p[k][2]) for p in poses for k in _vis_keys
+            if k in p and len(p[k]) > 2]
+    mean_visibility = sum(_vis) / len(_vis) if _vis else None
+    doc["meta"]["mean_visibility"] = (
+        round(mean_visibility, 3) if mean_visibility is not None else None)
     reliability = accuracy.reliability_grade(
-        rate, len(poses), puck_track["rate"] if puck_track else None)
+        rate, len(poses), puck_track["rate"] if puck_track else None,
+        mean_visibility=mean_visibility)
     doc["meta"]["reliability"] = reliability
     # Shooting mode: dedicated metrics when the user picked the
     # shooting genre or the clip classified as a shot.

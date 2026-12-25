@@ -226,6 +226,21 @@ COMMANDS = [
         "type": 1,
     },
     {
+        "name": "next",
+        "description": "次に撮るべき種目と意識する軸を見る（自分だけ表示）",
+        "type": 1,
+    },
+    {
+        "name": "consistency",
+        "description": "同じ種目のスコア安定度（中央値・ばらつき）を見る",
+        "type": 1,
+        "options": [
+            {"name": "drill", "description": "【任意】種目。省略で最新の種目",
+             "type": 3, "required": False,
+             "choices": [c for c in DRILL_CHOICES if c["value"] != "auto"]},
+        ],
+    },
+    {
         "name": "voice",
         "description": "音声メモの残し方ガイド（練習直後の気づきを記録）",
         "type": 1,
