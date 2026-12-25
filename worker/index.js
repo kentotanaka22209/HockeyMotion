@@ -33,7 +33,7 @@ const GENRE_LABELS = { skate: "スケート", handling: "ハンドリング",
 const GENRE_TECHNIQUE = { skate: "forward_stride", handling: "stickhandling",
   skate_handling: "stickhandling", shooting: "wrist_shot", passing: "sweep_pass" };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
-const INSTANT_COMMANDS = new Set(["pb", "pro"]);
+const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -77,6 +77,11 @@ function jsonResponse(obj, status = 200) {
     status,
     headers: { "content-type": "application/json" },
   });
+}
+
+function logEvent(event, fields = {}) {
+  console.log(JSON.stringify({ ts: new Date().toISOString(),
+    service: "hockeymotion-worker", event, ...fields }));
 }
 
 // Flatten interaction options into {name: value}; attachment options carry
@@ -132,7 +137,7 @@ async function dispatchWorkflow(env, interaction) {
   if (!resp.ok) {
     // Tell the user in the deferred message instead of hanging forever.
     const detail = (await resp.text()).slice(0, 300);
-    console.error(`workflow_dispatch failed: ${resp.status} ${detail}`);
+    logEvent("workflow_dispatch_failed", { status: resp.status, detail });
     await fetch(
       `https://discord.com/api/v10/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`,
       {
@@ -160,8 +165,10 @@ async function fetchRepoJson(env, path) {
   return resp.json();
 }
 
-function embedReply(title, description, color = COLOR_BLUE) {
-  return jsonResponse({ type: 4, data: { embeds: [{ title, description, color }] } });
+function embedReply(title, description, color = COLOR_BLUE, ephemeralFlag = false) {
+  return jsonResponse({ type: 4, data: {
+    embeds: [{ title, description, color }],
+    ...(ephemeralFlag ? { flags: EPHEMERAL } : {}) } });
 }
 
 function ephemeral(content, extra = {}) {
@@ -279,7 +286,7 @@ async function checkResultOwner(env, interaction) {
   return null;
 }
 
-async function handlePb(env, interaction) {
+async function handlePb(env, interaction, ephemeralFlag = false) {
   const { opts } = parseOptions(interaction);
   let entries = [];
   try {
@@ -298,10 +305,10 @@ async function handlePb(env, interaction) {
       lines.push(`${i + 1}. ${e.overall}点 (${date})${link}`);
     });
   }
-  return embedReply("🏆 自己ベスト TOP5", lines.join("\n"), COLOR_GREEN);
+  return embedReply("🏆 自己ベスト TOP5", lines.join("\n"), COLOR_GREEN, ephemeralFlag);
 }
 
-async function handlePro(env, interaction) {
+async function handlePro(env, interaction, ephemeralFlag = false) {
   const { opts } = parseOptions(interaction);
   const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
   const ref = env.GH_REF || "main";
@@ -309,7 +316,7 @@ async function handlePro(env, interaction) {
   try {
     templates = (await fetchRepoJson(env, "shared/pro_library/manifest.json")).templates ?? [];
   } catch {
-    return embedReply("プロライブラリ取得失敗", "manifest.jsonを読めませんでした。", COLOR_AMBER);
+    return embedReply("プロライブラリ取得失敗", "プロ動画リストを読めませんでした。しばらくしてから試してください。", COLOR_AMBER, ephemeralFlag);
   }
   const rows = opts.drill ? templates.filter(t => t.technique === opts.drill) : templates;
   const lines = rows.map(t => {
@@ -319,7 +326,129 @@ async function handlePro(env, interaction) {
     const genre = t.genre ? ` [${GENRE_LABELS[t.genre] ?? t.genre}]` : "";
     return `**${t.title}**${score}${genre} — ${t.subtitle ?? ""}\n[お手本動画](${url}) / ${t.attribution ?? ""} (id: ${t.id})`;
   });
-  return embedReply("🎬 プロお手本ライブラリ", lines.join("\n\n") || "該当なし");
+  return embedReply("🎬 プロお手本ライブラリ", lines.join("\n\n") || "該当なし", COLOR_BLUE, ephemeralFlag);
+}
+
+
+// ---- /help, /mystats, /quiz (instant, ephemeral) ----
+
+function handleHelp() {
+  return jsonResponse({ type: RESPONSE_MESSAGE, data: {
+    flags: EPHEMERAL,
+    embeds: [{ title: "🏒 HockeyMotion 使い方", color: COLOR_BLUE,
+      description: [
+        "**解析**: プライベートチャンネルを作って `/analyze` に動画を添付。" +
+        "ジャンル（スケート/ハンドリング等）指定で精度UP。結果は骨格動画・プロ比較・スコア・改善キュー。",
+        "**結果ボタン**: 📩DMに送る / 🌐全体に共有 / 🔁L/R反転で再解析 / 📊成長グラフ",
+        "**記録**: `/mystats` 自分の成績、`/pb` 自己ベストTOP5",
+        "**学ぶ**: `/pro` プロお手本、`/quiz` 戦術IQクイズ、`/iq` プロ試合解説、`/match` 自分の試合分析",
+      ].join("\n\n") }],
+    components: [actionRow(
+      button("panel:private", "🔒 プライベート解析を作る"),
+      button("help:pro", "🎬 プロ一覧", 2),
+      button("help:pb", "🏆 自己ベスト", 2),
+      button("help:quiz", "🧠 クイズ", 2))],
+  }});
+}
+
+function sparkline(scores) {
+  const blocks = "▁▂▃▄▅▆▇█";
+  if (!scores.length) return "";
+  const lo = Math.min(...scores), hi = Math.max(...scores);
+  return scores.map(v => blocks[hi === lo ? 3 :
+    Math.round((v - lo) / (hi - lo) * 7)]).join("");
+}
+
+async function handleMystats(env, interaction) {
+  const uid = userId(interaction);
+  let entries = [];
+  try { entries = (await fetchHistory(env)).entries ?? []; } catch { /* none */ }
+  const mine = entries.filter(e => e.user_id === uid)
+    .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  if (!mine.length) {
+    return embedReply("📊 マイスタッツ",
+      "まだあなたの解析記録がありません。`/analyze` に動画を投げてみてください。" +
+      "（記録は解析した本人に紐付きます）", COLOR_AMBER, true);
+  }
+  const lines = [`解析数: **${mine.length}本**`];
+  for (const tech of Object.keys(TECH_LABELS)) {
+    const rows = mine.filter(e => e.technique === tech);
+    if (!rows.length) continue;
+    const best = Math.max(...rows.map(e => e.overall));
+    const avg = Math.round(rows.reduce((a, e) => a + e.overall, 0) / rows.length);
+    lines.push(`- ${TECH_LABELS[tech]}: ${rows.length}本 / ベスト **${best}点** / 平均${avg}点`);
+  }
+  const recent = mine.slice(-8);
+  lines.push("", `直近${recent.length}本の推移: ${sparkline(recent.map(e => e.overall))} ` +
+    recent.map(e => e.overall).join(" → "));
+  const last = mine[mine.length - 1];
+  lines.push(`最新: ${TECH_LABELS[last.technique] ?? last.technique} ${last.overall}点 (${String(last.ts).slice(0, 10)})`);
+  return embedReply("📊 マイスタッツ", lines.join("\n"), COLOR_GREEN, true);
+}
+
+async function fetchQuiz(env) {
+  return (await fetchRepoJson(env, "bot/quiz.json")).questions ?? [];
+}
+async function handleQuiz(env, interaction) {
+  let questions = [];
+  try { questions = await fetchQuiz(env); } catch { /* below */ }
+  if (!questions.length) {
+    return embedReply("🧠 IQクイズ", "問題を読み込めませんでした。しばらくしてから試してください。",
+      COLOR_AMBER, true);
+  }
+  const q = questions[Math.floor(Math.random() * questions.length)];
+  logEvent("quiz_served", { user_id: userId(interaction), quiz_id: q.id });
+  return jsonResponse({ type: RESPONSE_MESSAGE, data: {
+    flags: EPHEMERAL,
+    embeds: [{ title: `🧠 IQクイズ【${q.category}】`, color: COLOR_BLUE,
+      description: `**${q.question}**\n\n` +
+        q.choices.map((c, i) => `${"ABCD"[i]}. ${c}`).join("\n") }],
+    components: [actionRow(...q.choices.map((_, i) =>
+      button(`quiz:ans:${q.id}:${i}`, "ABCD"[i], 2)))],
+  }});
+}
+async function answerQuiz(env, interaction) {
+  const [, , qid, idxRaw] = String(interaction.data.custom_id).split(":");
+  const idx = Number(idxRaw);
+  let q = null;
+  try { q = (await fetchQuiz(env)).find(x => x.id === qid) ?? null; } catch { /* below */ }
+  if (!q) return ephemeral("問題が見つかりませんでした。`/quiz` で新しい問題をどうぞ。");
+  const correct = idx === q.answer;
+  logEvent("quiz_answered", { user_id: userId(interaction), quiz_id: qid, correct });
+  return jsonResponse({ type: 7, data: {
+    embeds: [{ title: correct ? "⭕ 正解！" : "❌ 不正解",
+      color: correct ? COLOR_GREEN : COLOR_AMBER,
+      description: `**${q.question}**\n\n` +
+        `あなたの回答: ${"ABCD"[idx]}. ${q.choices[idx]}\n` +
+        `正解: ${"ABCD"[q.answer]}. ${q.choices[q.answer]}\n\n💡 ${q.explanation}` }],
+    components: [actionRow(button("help:quiz", "🧠 次の問題", 1))],
+  }});
+}
+
+// 📊 growth graph: Actions renders the user's trend PNG (bot/graph_job.py)
+// and posts it into the result thread.
+async function dispatchGraph(env, interaction) {
+  const repo = env.GH_REPO || "kentotanaka22209/HockeyMotion";
+  const inputs = {
+    user_id: userId(interaction),
+    channel_id: interaction.channel_id ?? "",
+    application_id: interaction.application_id ?? "",
+    interaction_token: interaction.token ?? "",
+  };
+  const resp = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/graph.yml/dispatches`,
+    { method: "POST",
+      headers: { authorization: `Bearer ${env.GH_TOKEN}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "hockeymotion-discord-worker",
+        "content-type": "application/json" },
+      body: JSON.stringify({ ref: env.GH_REF || "main", inputs }) });
+  if (!resp.ok) {
+    logEvent("graph_dispatch_failed", { status: resp.status });
+    return { content: `❌ 成長グラフ生成の起動に失敗しました（GitHub API ${resp.status}）。` };
+  }
+  return { content: "📊 成長グラフを生成中です（数十秒でこのスレッドに投稿します）…" };
 }
 
 // ---- Button UI: private channels, DM/share, admin panel ----
@@ -400,7 +529,7 @@ async function dispatchCopy(env, interaction, mode, source = null) {
       body: JSON.stringify({ ref: env.GH_REF || "main", inputs }) });
   if (!resp.ok) {
     const detail = (await resp.text()).slice(0, 200);
-    return { content: `❌ コピージョブの起動に失敗しました (GitHub API ${resp.status}) ${detail}` };
+    return { content: `❌ コピージョブの起動に失敗しました（GitHub API ${resp.status}）。時間をおいて試してください。` };
   }
   return { content: mode === "dm"
     ? "📩 DMへコピー送信中です（数十秒かかります）…"
@@ -474,7 +603,7 @@ async function dispatchMirror(env, interaction) {
       body: JSON.stringify({ ref: env.GH_REF || "main", inputs }) });
   if (!resp.ok) {
     const detail = (await resp.text()).slice(0, 200);
-    return { content: `❌ 反転再解析の起動に失敗しました (GitHub API ${resp.status}) ${detail}` };
+    return { content: `❌ 反転再解析の起動に失敗しました（GitHub API ${resp.status}）。時間をおいて試してください。` };
   }
   return { content: "🔁 L/R反転で再解析中です（利き手入替、数分かかります）…" };
 }
@@ -556,7 +685,7 @@ async function dispatchAdmin(env, interaction, action) {
       body: JSON.stringify({ ref: env.GH_REF || "main", inputs }) });
   if (!resp.ok) {
     const detail = (await resp.text()).slice(0, 200);
-    return { content: `❌ 管理者ジョブの起動に失敗しました (GitHub API ${resp.status}) ${detail}` };
+    return { content: `❌ 管理者ジョブの起動に失敗しました（GitHub API ${resp.status}）。時間をおいて試してください。` };
   }
   const label = { add: "追加", edit: "編集", delete: "削除" }[action];
   return { content: `🛠️ プロ動画の${label}を実行中です（数十秒かかります）…` };
@@ -571,6 +700,15 @@ function handleComponent(env, interaction, ctx) {
       `ジャンル「${GENRE_LABELS[genre] ?? genre}」を選びました。\n` +
       `このチャンネルで \`/analyze\` に動画を添付し、drill に ` +
       `**${genre}** を指定してください（選択はコマンド側で確定します）。`);
+  }
+  if (id === "help:pro") return handlePro(env, interaction, true);
+  if (id === "help:pb") return handlePb(env, interaction, true);
+  if (id === "help:quiz") return handleQuiz(env, interaction);
+  if (id.startsWith("quiz:ans:")) return answerQuiz(env, interaction);
+  if (id.startsWith("result:graph:")) {
+    return (async () => await checkResultOwner(env, interaction) ??
+      deferredWork(ctx, interaction,
+        () => dispatchGraph(env, interaction)))();
   }
   if (id === "result:share-cancel") {
     return jsonResponse({ type: 7, data: {
@@ -651,26 +789,30 @@ export default {
       });
     }
     if (request.method !== "POST" || url.pathname !== "/interactions") {
-      return new Response("not found", { status: 404 });
+      return new Response("見つかりません", { status: 404 });
     }
     const bodyText = await request.text();
     const valid = await verifySignature(request, bodyText, env.DISCORD_PUBLIC_KEY);
     if (!valid) {
-      return new Response("invalid request signature", { status: 401 });
+      logEvent("invalid_signature", {});
+      return new Response("署名が不正です", { status: 401 });
     }
     let interaction;
     try {
       interaction = JSON.parse(bodyText);
     } catch {
-      return new Response("bad json", { status: 400 });
+      return new Response("リクエスト形式が不正です", { status: 400 });
     }
     if (interaction.type === INTERACTION_PING) {
       return jsonResponse({ type: RESPONSE_PONG });
     }
     if (interaction.type === INTERACTION_COMMAND &&
         INSTANT_COMMANDS.has(interaction.data?.name)) {
-      return interaction.data.name === "pb"
-        ? handlePb(env, interaction) : handlePro(env, interaction);
+      logEvent("instant_command", { command: interaction.data.name,
+        user_id: userId(interaction) });
+      return { pb: handlePb, pro: handlePro, help: handleHelp,
+               mystats: handleMystats, quiz: handleQuiz,
+             }[interaction.data.name](env, interaction);
     }
     if (interaction.type === INTERACTION_COMPONENT) {
       return handleComponent(env, interaction, ctx);
@@ -696,10 +838,11 @@ export default {
     }
     return jsonResponse({
       type: 4,
-      data: { content: "未対応のコマンドです。", flags: 64 },
+      data: { content: "未対応のコマンドです。`/help` で使い方を確認してください。", flags: 64 },
     });
   },
 };
 
 export const __test = { handleComponent, handleModal, checkResultOwner,
+  handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
   dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature };
