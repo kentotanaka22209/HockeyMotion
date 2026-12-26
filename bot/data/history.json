@@ -7,11 +7,11 @@
    "technique": "forward_stride",
    "overall": 90,
    "axes": {
-    "stance": 81,
-    "rom_power": 95,
-    "vision": 100,
-    "tempo_release": 100,
-    "stability": 82
+    "stance": 81.0,
+    "rom_power": 95.0,
+    "vision": 100.0,
+    "tempo_release": 100.0,
+    "stability": 82.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -20,7 +20,9 @@
     "weight_transfer_vel": 4.296,
     "quick_release_ms": 733.3
    },
-   "message_url": "https://discord.com/channels/1585884257161711710/1585979647500230707/1585979652143583324"
+   "message_url": "https://discord.com/channels/1585884257161711710/1585979647500230707/1585979652143583324",
+   "tags": [],
+   "tier": "standard"
   },
   {
    "id": "78b20f1c60e6",
@@ -29,11 +31,11 @@
    "technique": "stickhandling",
    "overall": 98,
    "axes": {
-    "stance": 100,
-    "rom_power": 100,
-    "vision": 97,
-    "tempo_release": 100,
-    "stability": 89
+    "stance": 100.0,
+    "rom_power": 100.0,
+    "vision": 97.0,
+    "tempo_release": 100.0,
+    "stability": 89.0
    },
    "summary": {
     "look_up_ratio": 0.967,
@@ -42,7 +44,9 @@
     "weight_transfer_vel": 1.7,
     "quick_release_ms": 133.3
    },
-   "message_url": "https://discord.com/channels/1585884257161711710/1585984014580453416/1585984018879615006"
+   "message_url": "https://discord.com/channels/1585884257161711710/1585984014580453416/1585984018879615006",
+   "tags": [],
+   "tier": "standard"
   },
   {
    "id": "cddfc215d35b",
@@ -51,11 +55,11 @@
    "technique": "stickhandling",
    "overall": 95,
    "axes": {
-    "stance": 77,
-    "rom_power": 100,
-    "vision": 100,
-    "tempo_release": 100,
-    "stability": 98
+    "stance": 77.0,
+    "rom_power": 100.0,
+    "vision": 100.0,
+    "tempo_release": 100.0,
+    "stability": 98.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -75,7 +79,9 @@
     "end": "",
     "mirror": false,
     "hand": ""
-   }
+   },
+   "tags": [],
+   "tier": "standard"
   },
   {
    "id": "a80b63376882",
@@ -84,11 +90,11 @@
    "technique": "stickhandling",
    "overall": 90,
    "axes": {
-    "stance": 77,
-    "rom_power": 100,
-    "vision": 100,
-    "tempo_release": 100,
-    "stability": 72
+    "stance": 77.0,
+    "rom_power": 100.0,
+    "vision": 100.0,
+    "tempo_release": 100.0,
+    "stability": 72.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -109,7 +115,9 @@
     "end": "",
     "mirror": false,
     "hand": ""
-   }
+   },
+   "tags": [],
+   "tier": "standard"
   },
   {
    "id": "03df783ad9a4",
@@ -118,11 +126,11 @@
    "technique": "forward_stride",
    "overall": 86,
    "axes": {
-    "stance": 77,
-    "rom_power": 89,
-    "vision": 100,
-    "tempo_release": 94,
-    "stability": 76
+    "stance": 77.0,
+    "rom_power": 89.0,
+    "vision": 100.0,
+    "tempo_release": 94.0,
+    "stability": 76.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -150,7 +158,9 @@
     "pro_template": "",
     "pro_video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586032289761067028/ScreenRecording_12-21-2026_23-37-56_1.mov?ex=6b2fd32c&is=6b2e81ac&hm=c0de418f310dddf644f7fbd95b6ada1c0f1d47b7aaccb3dc5322b97c51bf1fc1&",
     "pro_filename": "ScreenRecording_12-21-2026_23-37-56_1.mov"
-   }
+   },
+   "tags": [],
+   "tier": "standard"
   },
   {
    "id": "b710ccc617c5",
@@ -159,11 +169,11 @@
    "technique": "stickhandling",
    "overall": 95,
    "axes": {
-    "stance": 98,
-    "rom_power": 100,
-    "vision": 100,
-    "tempo_release": 74,
-    "stability": 100
+    "stance": 98.0,
+    "rom_power": 100.0,
+    "vision": 100.0,
+    "tempo_release": 74.0,
+    "stability": 100.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -191,7 +201,9 @@
     "pro_template": "",
     "pro_video_url": "",
     "pro_filename": "pro.mp4"
-   }
+   },
+   "tags": [],
+   "tier": "standard"
   },
   {
    "id": "36a035bb83cd",
@@ -200,11 +212,11 @@
    "technique": "stickhandling",
    "overall": 99,
    "axes": {
-    "stance": 98,
-    "rom_power": 100,
-    "vision": 100,
-    "tempo_release": 99,
-    "stability": 100
+    "stance": 98.0,
+    "rom_power": 100.0,
+    "vision": 100.0,
+    "tempo_release": 99.0,
+    "stability": 100.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -232,7 +244,9 @@
     "pro_template": "",
     "pro_video_url": "",
     "pro_filename": "pro.mp4"
-   }
+   },
+   "tags": [],
+   "tier": "standard"
   },
   {
    "id": "feea0cec4ed9",
@@ -241,11 +255,11 @@
    "technique": "wrist_shot",
    "overall": 69,
    "axes": {
-    "stance": 90,
-    "rom_power": 71,
-    "vision": 100,
-    "tempo_release": 25,
-    "stability": 100
+    "stance": 90.0,
+    "rom_power": 71.0,
+    "vision": 100.0,
+    "tempo_release": 25.0,
+    "stability": 100.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -286,7 +300,55 @@
     "pro_template": "",
     "pro_video_url": "",
     "pro_filename": "pro.mp4"
-   }
+   },
+   "tags": [],
+   "tier": "standard"
+  },
+  {
+   "id": "089137f5d81d",
+   "genre": "skate_handling",
+   "ts": "2026-12-26T04:06:31+00:00",
+   "technique": "crossover",
+   "overall": 81,
+   "axes": {
+    "stance": 60,
+    "rom_power": 83,
+    "vision": 100,
+    "tempo_release": 91,
+    "stability": 69
+   },
+   "summary": {
+    "look_up_ratio": 1.0,
+    "avg_knee_angle": 163.9,
+    "dribble_hz": 3.38,
+    "weight_transfer_vel": 3.663,
+    "quick_release_ms": 1333.3
+   },
+   "shooting": null,
+   "tier": "pro",
+   "pro_mode": "auto",
+   "pro_id": "pro_crossover_front",
+   "pro_label": "自動選択プロ",
+   "reliability": "中",
+   "detection_rate": 0.85,
+   "message_url": "https://discord.com/channels/1585884257161711710/1586233730719162481/1586233734850543690",
+   "user_id": "963912153482543164",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586233050092544010/IMG_0665.mov?ex=6b308e25&is=6b2f3ca5&hm=d3d1f8a14d46c9b69c7325b38cbf34ef148ccfb340d22e78e0b2f21117f3dd2b&",
+    "filename": "IMG_0665.mov",
+    "drill": "skate_handling",
+    "focus": "center",
+    "start": "",
+    "end": "",
+    "mirror": false,
+    "hand": "",
+    "pro_mode": "auto",
+    "pro_template": "",
+    "pro_video_url": "",
+    "pro_filename": "pro.mp4",
+    "tier": "pro"
+   },
+   "tags": []
   }
  ]
 }
