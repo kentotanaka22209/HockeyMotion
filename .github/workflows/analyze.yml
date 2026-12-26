@@ -229,7 +229,7 @@ jobs:
       - name: Notify failure to Discord
         if: failure()
         env:
-          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
           JOB_LABEL: 解析
           JOB_COMMAND: ${{ inputs.command }}
           JOB_VIDEO_URL: ${{ inputs.video_url }}
@@ -250,7 +250,7 @@ jobs:
           JOB_USER_ID: ${{ inputs.user_id }}
           JOB_CHANNEL_ID: ${{ inputs.channel_id }}
           JOB_APPLICATION_ID: ${{ inputs.application_id }}
-          JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }
+          JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
         run: pip install -q "requests>=2.31" && python bot/notify_failure.py
 
       - name: Commit history.json (merge + rebase retry)
