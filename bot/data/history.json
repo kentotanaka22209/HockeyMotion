@@ -311,11 +311,11 @@
    "technique": "crossover",
    "overall": 81,
    "axes": {
-    "stance": 60,
-    "rom_power": 83,
-    "vision": 100,
-    "tempo_release": 91,
-    "stability": 69
+    "stance": 60.0,
+    "rom_power": 83.0,
+    "vision": 100.0,
+    "tempo_release": 91.0,
+    "stability": 69.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -337,6 +337,65 @@
     "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586233050092544010/IMG_0665.mov?ex=6b308e25&is=6b2f3ca5&hm=d3d1f8a14d46c9b69c7325b38cbf34ef148ccfb340d22e78e0b2f21117f3dd2b&",
     "filename": "IMG_0665.mov",
     "drill": "skate_handling",
+    "focus": "center",
+    "start": "",
+    "end": "",
+    "mirror": false,
+    "hand": "",
+    "pro_mode": "auto",
+    "pro_template": "",
+    "pro_video_url": "",
+    "pro_filename": "pro.mp4",
+    "tier": "pro"
+   },
+   "tags": []
+  },
+  {
+   "id": "7def8e9e9215",
+   "genre": "shooting",
+   "ts": "2026-12-26T05:18:37+00:00",
+   "technique": "wrist_shot",
+   "overall": 61,
+   "axes": {
+    "stance": 91,
+    "rom_power": 46,
+    "vision": 100,
+    "tempo_release": 25,
+    "stability": 100
+   },
+   "summary": {
+    "look_up_ratio": 1.0,
+    "avg_knee_angle": 137.0,
+    "dribble_hz": 2.52,
+    "weight_transfer_vel": 0.393,
+    "quick_release_ms": 1333.3
+   },
+   "shooting": {
+    "release_time_ms": 300.0,
+    "release_frame": 74,
+    "load_frame": 65,
+    "weight_transfer_ratio": 0.199,
+    "weight_transfer_vel_tl_s": 0.63,
+    "shaft_angle_release_deg": 46.1,
+    "shaft_angle_load_deg": 60.9,
+    "follow_through_deg": 0.0,
+    "follow_wrist_rise_tl": 0.29,
+    "peak_wrist_speed_tl_s": 2.31,
+    "peak_wrist_speed_err_pct": 15,
+    "backswing_tl": 0.01
+   },
+   "tier": "pro",
+   "pro_mode": "auto",
+   "pro_id": "pro_wrist_shot_side",
+   "pro_label": "自動選択プロ",
+   "reliability": "高",
+   "detection_rate": 1.0,
+   "message_url": "https://discord.com/channels/1585884257161711710/1586251875022274614/1586251878113607720",
+   "user_id": "963912153482543164",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586251412977885362/IMG_0514.mov?ex=6b309f3f&is=6b2f4dbf&hm=c0f202ed03ddd31d938316c4ef844ac6a6b875cd723ce348d19d45889c8d2b98&",
+    "filename": "IMG_0514.mov",
+    "drill": "shooting",
     "focus": "center",
     "start": "",
     "end": "",
