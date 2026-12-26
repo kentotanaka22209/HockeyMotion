@@ -143,6 +143,13 @@ function resolveProSelection(opts, proVideo) {
   return { mode, template: opts.pro_template ?? "" };
 }
 
+// Analysis tier: "standard" (default, MediaPipe on Actions) or "pro"
+// （上位版: RTMPose on a Colab GPU, slower). Anything else = standard,
+// so legacy history sources without a tier re-analyze as standard.
+function resolveTier(value) {
+  return value === "pro" ? "pro" : "standard";
+}
+
 async function dispatchWorkflow(env, interaction, overrides = {}) {
   const { opts, video, proVideo } = parseOptions(interaction);
   const pro = resolveProSelection(opts, proVideo);
@@ -162,6 +169,8 @@ async function dispatchWorkflow(env, interaction, overrides = {}) {
     end: opts.end != null ? String(opts.end) : "",
     focus: opts.focus ?? "",
     hand: opts.hand ?? "",
+    tier: interaction.data.name === "analyze"
+      ? resolveTier(overrides.tier ?? opts.tier) : "standard",
     tags: String(opts.tags ?? "").slice(0, 120),
     channel_id: interaction.channel_id ?? "",
     guild_id: interaction.guild_id ?? "",
@@ -3104,6 +3113,10 @@ function handleHelp() {
         "・`drill`: 動きの種類（スケート/シュート等）。" +
         "省略で自動判定。専用チャンネル内のセレクトで選んでもOK\n" +
         "・`pro_mode`: 比べる相手（自動／テンプレート／自前プロ動画）。省略で自動\n" +
+        "・`tier`: 解析の版。省略で通常版（速い）。" +
+        "「上位版 Colab GPU」は骨格検出が精密な代わりに" +
+        "数分〜10分ほどかかり、スコアは通常版と直接比較できない" +
+        "場合があります\n" +
         "・`hand`: 利き手（省略で右利き）／`focus`: 画面で自分がいる位置\n" +
         "・`start`・`end`: 動画の何秒目から何秒目まで解析するか",
         "**他のコマンド**\n" +
@@ -3556,6 +3569,7 @@ async function dispatchReanalyze(env, interaction, entryId, overrides = {},
       ? (src.mirror ? "" : "true")  // mirror of mirror = original
       : (overrides.mirror ?? (src.mirror ? "true" : "")),
     hand: src.hand ?? "",
+    tier: resolveTier(overrides.tier ?? src.tier),
     channel_id: interaction.channel_id ?? "",
     guild_id: interaction.guild_id ?? "",
     application_id: interaction.application_id ?? "",
@@ -3657,6 +3671,7 @@ async function dispatchRetry(env, interaction) {
     focus: src.focus ?? "",
     mirror: src.mirror ? "true" : "",
     hand: src.hand ?? "",
+    tier: resolveTier(src.tier),
     channel_id: interaction.channel_id ?? "",
     guild_id: interaction.guild_id ?? "",
     application_id: interaction.application_id ?? "",
@@ -4083,6 +4098,6 @@ export const __test = { handleComponent, handleModal, checkResultOwner, checkTim
   handleHelp, handleMystats, handleQuiz, answerQuiz, sparkline,
   dispatchCopy, dispatchMirror, shareConfirm, genreSelect, verifySignature,
   isDiscordCdnUrl, isYoutubeUrl, checkDailyQuota, checkAnalyzeGate,
-  parseOptions, modalValues, resolveProSelection, resolveDrill, setGenrePreference,
+  parseOptions, modalValues, resolveProSelection, resolveTier, resolveDrill, setGenrePreference,
   genreCache, checkChannelGate, channelKind, lookupChannelKind,
   dispatchReanalyze, dispatchProChange, CUSTOM_PRO_GUIDE };
