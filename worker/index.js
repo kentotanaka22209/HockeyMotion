@@ -211,7 +211,7 @@ async function dispatchWorkflow(env, interaction, overrides = {}) {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          content: `解析ジョブの起動に失敗しました (GitHub API ${resp.status})。WorkerのGH_TOKEN設定を確認してください。`,
+          content: `解析ジョブの起動に失敗しました (GitHub API ${resp.status}): ${detail.slice(0, 200)}`,
         }),
       },
     ).catch(() => {});
