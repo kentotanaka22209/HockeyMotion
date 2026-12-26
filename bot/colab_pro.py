@@ -169,7 +169,8 @@ class ColabMCPClient:
             return {}
         if not resp.ok:
             raise ColabError(
-                f"Colab MCP {method} が HTTP {resp.status_code} を返しました")
+                f"Colab MCP {method} が HTTP {resp.status_code} を"
+                f"返しました: {_redact(resp.text)[:300]}")
         body = self._parse_body(resp.text)
         if not isinstance(body, dict):
             raise ColabError(f"Colab MCP {method} の応答を解釈できません")
@@ -284,14 +285,12 @@ def _spec_label(spec) -> str:
 
 
 def _spec_value(spec):
-    """runtimeSpec argument for create_runtime: id-like string when
-    the spec entry carries one, else the entry itself."""
-    if isinstance(spec, str):
-        return spec
-    for k in ("id", "specId", "spec_id", "name", "runtimeSpec"):
-        v = spec.get(k)
-        if isinstance(v, (str, int)) and str(v):
-            return str(v)
+    """runtimeSpec object for create_runtime (verified live
+    2026-12-26): the Key itself, {variant, accelerator, shape}.
+    list_runtime_specs entries wrap it as {"key": {...},
+    "eligible": bool}; the wrapper must not be sent back."""
+    if isinstance(spec, dict) and isinstance(spec.get("key"), dict):
+        return dict(spec["key"])
     return spec
 
 
@@ -299,9 +298,15 @@ def select_gpu_spec(result: Dict):
     """Pick a T4-class GPU spec; never silently fall back to CPU."""
     best, best_score = None, 0
     for spec in _spec_candidates(result):
+        if isinstance(spec, dict) and spec.get("eligible") is False:
+            continue
         label = _spec_label(spec).lower()
+        # Prefer the standard shape (cheaper CU) over highmem.
+        shape_bonus = 5 if "shape_standard" in label else 0
         score = max((s for token, s in _GPU_SCORE if token in label),
                     default=0)
+        if score:
+            score += shape_bonus
         if score > best_score:
             best, best_score = spec, score
     if best is None:
@@ -529,7 +534,7 @@ def extract_poses_colab(video_url: str, start: float = 0.0,
         listed = client.call_tool("list_runtimes", {}, timeout=60)
         for node in _walk(listed):
             if isinstance(node, dict):
-                rid = node.get("runtimeId") or node.get("runtime_id")
+                rid = node.get("name") or node.get("runtimeId")
                 if rid:
                     before.add(str(rid))
     except ColabError:
@@ -538,14 +543,15 @@ def extract_poses_colab(video_url: str, start: float = 0.0,
     try:
         created = client.call_tool(
             "create_runtime",
-            {"runtimeSpec": spec_value, "requestId": str(uuid.uuid4())},
+            {"runtime": {"runtimeSpec": spec_value},
+             "requestId": str(uuid.uuid4())},
             timeout=300)
-        runtime_id = _find_id(created, ("runtimeId", "runtime_id", "id"))
+        runtime_id = _find_id(created, ("name", "runtimeId", "id"))
         if runtime_id is None:
             listed = client.call_tool("list_runtimes", {}, timeout=60)
             for node in _walk(listed):
                 if isinstance(node, dict):
-                    rid = node.get("runtimeId") or node.get("runtime_id")
+                    rid = node.get("name") or node.get("runtimeId")
                     if rid and str(rid) not in before:
                         runtime_id = str(rid)
                         break
@@ -555,16 +561,16 @@ def extract_poses_colab(video_url: str, start: float = 0.0,
         session_id = None
         try:
             session = client.call_tool(
-                "create_session", {"runtimeId": runtime_id}, timeout=120)
-            session_id = _find_id(session, ("sessionId", "session_id"))
+                "create_session", {"parent": runtime_id}, timeout=120)
+            session_id = _find_id(session, ("name", "sessionId"))
         except ColabError:
             session_id = None  # execute may accept runtimeId directly
         args: Dict = {"code": build_remote_code(
             video_url, start, end, mirror, focus)}
         if session_id:
-            args["sessionId"] = session_id
+            args["session"] = session_id
         else:
-            args["runtimeId"] = runtime_id
+            args["runtime"] = runtime_id
         executed = client.call_tool("execute_code", args,
                                     timeout=EXECUTE_TIMEOUT)
         result = parse_remote_result(tool_text(executed))
@@ -574,7 +580,8 @@ def extract_poses_colab(video_url: str, start: float = 0.0,
         if runtime_id is not None:
             try:
                 client.call_tool("delete_runtime",
-                                 {"runtimeId": runtime_id}, timeout=60)
+                                 {"name": runtime_id,
+                                  "allowMissing": True}, timeout=60)
             except Exception:
                 # Never mask the real result/error; a leaked runtime
                 # idles out on Colab's side, but log for the admin.
