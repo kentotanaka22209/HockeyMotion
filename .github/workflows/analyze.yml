@@ -248,8 +248,8 @@ jobs:
           JOB_TIER: ${{ inputs.tier }}
           JOB_MIRROR: ${{ inputs.mirror }}
           JOB_USER_ID: ${{ inputs.user_id }}
-          JOB_CHANNEL_ID: ${{ inputs.channel_id }
-          JOB_APPLICATION_ID: ${{ inputs.application_id }
+          JOB_CHANNEL_ID: ${{ inputs.channel_id }}
+          JOB_APPLICATION_ID: ${{ inputs.application_id }}
           JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }
         run: pip install -q "requests>=2.31" && python bot/notify_failure.py
 
