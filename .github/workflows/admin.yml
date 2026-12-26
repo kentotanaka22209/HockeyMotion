@@ -102,11 +102,11 @@ jobs:
       - name: Notify failure to Discord
         if: failure()
         env:
-          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
           JOB_LABEL: 管理者操作
-          JOB_CHANNEL_ID: ${{ inputs.application_id }
-          JOB_APPLICATION_ID: ${{ inputs.application_id }
-          JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }
+          JOB_CHANNEL_ID: ${{ inputs.channel_id }}
+          JOB_APPLICATION_ID: ${{ inputs.application_id }}
+          JOB_INTERACTION_TOKEN: ${{ inputs.interaction_token }}
         run: pip install -q "requests>=2.31" && python bot/notify_failure.py
 
       - name: Clean up temp files
