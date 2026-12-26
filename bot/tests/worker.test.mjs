@@ -1611,3 +1611,33 @@ test("history strings cannot inject markdown links", () => {
   assert.equal(__test.validEntries([{overall:80,technique:evil}]).length,0);
   assert.equal(__test.validEntries([{overall:80,technique:"wrist_shot"}]).length,1);
 });
+
+test("resolveTier defaults to standard, only pro is pro", () => {
+  assert.equal(__test.resolveTier("pro"), "pro");
+  assert.equal(__test.resolveTier("standard"), "standard");
+  assert.equal(__test.resolveTier(undefined), "standard");
+  assert.equal(__test.resolveTier("bogus"), "standard");
+});
+
+test("mirror re-analyze preserves tier from history source", async () => {
+  const calls = mockFetch((url) => url.includes("history.json")
+    ? { json: { entries: [{ id: "entry1", user_id: "tierowner",
+        source: { video_url: "https://cdn.discordapp.com/attachments/1/2/v.mp4",
+                  filename: "v.mp4", drill: "handling", tier: "pro" } }] } }
+    : {});
+  const c = ctx();
+  await __test.handleComponent(ENV,
+    interaction("result:mirror:entry1:stickhandling:80:tierowner",
+                "tierowner"), c);
+  await Promise.all(c.pending);
+  const dispatch = calls.find(x => x.url.includes("analyze.yml"));
+  assert.ok(dispatch, "analyze.yml dispatched");
+  assert.equal(JSON.parse(dispatch.opts.body).inputs.tier, "pro");
+});
+
+test("help mentions tier option", async () => {
+  const resp = __test.handleHelp();
+  const data = await body(resp);
+  assert.match(data.data.embeds[0].description, /tier/);
+  assert.match(data.data.embeds[0].description, /上位版/);
+});

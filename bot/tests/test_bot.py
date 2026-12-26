@@ -1919,3 +1919,269 @@ class RedactRenderFlyDockerTest(unittest.TestCase):
             + " dckr_pat_" + "c" * 24 + " ops_eyJ" + "d" * 24)
         for frag in ("rnd_aaa", "FlyV1", "fm1_bbb", "dckr_pat_", "ops_eyJ"):
             self.assertNotIn(frag, out)
+
+
+class ColabProTierTest(unittest.TestCase):
+    """上位版 (tier=pro): Colab MCP client mocked, no network."""
+
+    def _payload_blob(self, frames=3):
+        import base64, gzip, json
+        keys = ["nose", "l_eye", "r_eye", "l_ear", "r_ear",
+                "l_shoulder", "r_shoulder", "l_elbow", "r_elbow",
+                "l_wrist", "r_wrist", "l_hip", "r_hip", "l_knee",
+                "r_knee", "l_ankle", "r_ankle", "l_heel", "r_heel",
+                "l_foot", "r_foot"]
+        pose = [[100.0 + i, 200.0, 0.9] for i in range(len(keys))]
+        payload = {"poses": [pose] * frames, "pose_keys": keys,
+                   "w": 1280, "h": 720, "fps": 30.0,
+                   "detected": frames, "device": "cuda",
+                   "mode": "balanced", "backend": "rtmpose-colab"}
+        return base64.b64encode(gzip.compress(
+            json.dumps(payload).encode())).decode()
+
+    def _fake_client(self, execute_text=None, fail_execute=False):
+        import colab_pro
+        calls = []
+
+        class FakeClient(colab_pro.ColabMCPClient):
+            def __init__(self):
+                self.calls = calls
+
+            def call_tool(self, name, arguments=None, timeout=60):
+                calls.append((name, arguments or {}))
+                if name == "list_runtime_specs":
+                    return {"structuredContent": {"specs": [
+                        {"id": "cpu-basic", "accelerator": "CPU"},
+                        {"id": "gpu-t4", "accelerator": "T4 GPU"}]}}
+                if name == "list_runtimes":
+                    return {"structuredContent": {"runtimes": []}}
+                if name == "create_runtime":
+                    return {"structuredContent": {"runtimeId": "rt-1"}}
+                if name == "create_session":
+                    return {"structuredContent": {"sessionId": "sess-1"}}
+                if name == "execute_code":
+                    if fail_execute:
+                        raise colab_pro.ColabError("boom")
+                    return {"content": [{"type": "text", "text":
+                            "log\nHM_PRO_RESULT:" +
+                            (execute_text or self_blob())}]}
+                if name == "delete_runtime":
+                    return {}
+                raise AssertionError(name)
+
+        def self_blob():
+            return self._payload_blob()
+        return FakeClient(), calls
+
+    def test_unconfigured_raises_not_configured(self):
+        import colab_pro
+        self.assertFalse(colab_pro.configured({}))
+        with self.assertRaises(colab_pro.ColabNotConfigured):
+            colab_pro.fetch_access_token({})
+        with self.assertRaises(colab_pro.ColabNotConfigured):
+            colab_pro.extract_poses_colab(
+                "https://cdn.discordapp.com/x.mp4", env={})
+
+    def test_gpu_spec_preferred_and_cpu_never_chosen(self):
+        import colab_pro
+        value, _ = colab_pro.select_gpu_spec(
+            {"structuredContent": {"specs": [
+                {"id": "cpu", "name": "CPU only"},
+                {"id": "t4", "name": "T4 GPU"}]}})
+        self.assertEqual(value, "t4")
+        with self.assertRaises(colab_pro.ColabError):
+            colab_pro.select_gpu_spec(
+                {"structuredContent": {"specs": [{"id": "cpu"}]}})
+
+    def test_extract_flow_and_runtime_deleted(self):
+        import colab_pro
+        client, calls = self._fake_client()
+        out = colab_pro.extract_poses_colab(
+            "https://cdn.discordapp.com/attachments/1/2/v.mp4",
+            client=client)
+        self.assertEqual(out["detected"], 3)
+        self.assertEqual(out["device"], "cuda")
+        self.assertIn("nose", out["poses"][0])
+        names = [c[0] for c in calls]
+        self.assertEqual(names, ["list_runtime_specs", "list_runtimes",
+                                 "create_runtime", "create_session",
+                                 "execute_code", "delete_runtime"])
+        create_args = dict(calls)["create_runtime"]
+        self.assertEqual(create_args["runtimeSpec"], "gpu-t4")
+        self.assertIn("requestId", create_args)
+        # Secrets never go to Colab: only the video URL + params.
+        code = dict(calls)["execute_code"]["code"]
+        self.assertIn("cdn.discordapp.com", code)
+        self.assertNotIn("DISCORD_TOKEN", code)
+        self.assertNotIn("COLAB_OAUTH", code)
+
+    def test_runtime_deleted_even_when_execute_fails(self):
+        import colab_pro
+        client, calls = self._fake_client(fail_execute=True)
+        with self.assertRaises(colab_pro.ColabError):
+            colab_pro.extract_poses_colab(
+                "https://cdn.discordapp.com/x.mp4", client=client)
+        self.assertEqual(calls[-1][0], "delete_runtime")
+        self.assertEqual(calls[-1][1], {"runtimeId": "rt-1"})
+
+    def test_parse_remote_result_rejects_garbage(self):
+        import colab_pro
+        with self.assertRaises(colab_pro.ColabError):
+            colab_pro.parse_remote_result("no marker here")
+        with self.assertRaises(colab_pro.ColabError):
+            colab_pro.parse_remote_result("HM_PRO_RESULT:not-base64!!")
+
+    def test_mcp_client_json_and_sse_and_error(self):
+        import json as _json
+        import colab_pro
+
+        class Resp:
+            def __init__(self, text, status=200, headers=None):
+                self.text, self.status_code = text, status
+                self.ok = status < 300
+                self.headers = headers or {}
+
+        seen = []
+
+        def post(url, headers=None, json=None, timeout=None):
+            seen.append((url, headers, json))
+            if json["method"] == "initialize":
+                return Resp(_json.dumps({"jsonrpc": "2.0", "id": 1,
+                                         "result": {}}),
+                            headers={"Mcp-Session-Id": "s-9"})
+            if json["method"] == "notifications/initialized":
+                return Resp("", status=202)
+            return Resp("event: message\ndata: " + _json.dumps(
+                {"jsonrpc": "2.0", "id": 2, "result": {
+                    "content": [{"type": "text", "text": "ok"}]}}) + "\n")
+
+        client = colab_pro.ColabMCPClient("tok", post=post)
+        result = client.call_tool("list_runtimes", {})
+        self.assertEqual(colab_pro.tool_text(result), "ok")
+        # Session id from initialize is echoed on later calls.
+        self.assertEqual(seen[-1][1].get("Mcp-Session-Id"), "s-9")
+        self.assertEqual(seen[-1][1]["Authorization"], "Bearer tok")
+
+        def post_err(url, headers=None, json=None, timeout=None):
+            if json["method"] == "initialize":
+                return Resp(_json.dumps({"result": {}}))
+            if json["method"].startswith("notifications"):
+                return Resp("", status=202)
+            return Resp(_json.dumps({"error": {"message": "nope"}}))
+
+        with self.assertRaises(colab_pro.ColabError):
+            colab_pro.ColabMCPClient("tok", post=post_err).call_tool(
+                "execute_code", {"code": "x"})
+
+    def test_remote_code_embeds_only_params(self):
+        import colab_pro
+        code = colab_pro.build_remote_code(
+            "https://cdn.discordapp.com/a/b.mp4?ex=1", start=1.5,
+            end=9, mirror=True, focus="left")
+        self.assertIn("cdn.discordapp.com", code)
+        self.assertIn("rtmlib", code)
+        self.assertIn("HM_PRO_RESULT:", code)
+        compile(code, "<remote>", "exec")  # syntactically valid
+
+    def test_pipeline_tier_fallback_unconfigured(self):
+        # tier=pro without secrets/URL must not fail: standard tier
+        # extraction is used and tier_fallback explains it. MediaPipe
+        # is mocked out via extract_poses_cached.
+        import pipeline
+        from pathlib import Path
+        import tempfile
+        sample = (Path(__file__).resolve().parents[2] / "shared" /
+                  "pro_library" / "pro_handling_front.mp4")
+        if not sample.exists():
+            self.skipTest("pro sample missing")
+        real = pipeline.extract_poses_cached
+        calls = {}
+
+        def fake_cached(norm, focus, cache_path, key_override=None):
+            calls["used"] = True
+            return real(norm, focus, cache_path, key_override)
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.object(pipeline, "extract_poses_cached",
+                                  fake_cached):
+            for k in ("COLAB_OAUTH_CLIENT_ID",
+                      "COLAB_OAUTH_CLIENT_SECRET",
+                      "COLAB_OAUTH_REFRESH_TOKEN"):
+                os.environ.pop(k, None)
+            result = pipeline.analyze_video(
+                sample, Path(td), tier="pro",
+                colab_video_url="https://cdn.discordapp.com/x.mp4")
+        self.assertEqual(result["tier"], "standard")
+        self.assertEqual(result["tier_requested"], "pro")
+        self.assertIn("未設定", result["tier_fallback"])
+        self.assertEqual(result["doc"]["meta"]["tier"], "standard")
+        self.assertTrue(calls.get("used"))
+
+    def test_history_tier_roundtrip_and_legacy(self):
+        import history as hist
+        doc = {"meta": {"technique": "stickhandling", "genre": "handling",
+                        "tier": "pro", "reliability": {"grade": "high"},
+                        "detection_rate": 1.0},
+               "scores": {"overall": 80, "axes": {"stance": 80}},
+               "summary": {}, "shooting": None, "comparison": {}}
+        self.assertEqual(hist.make_entry(doc)["tier"], "pro")
+        doc["meta"].pop("tier")
+        self.assertEqual(hist.make_entry(doc)["tier"], "standard")
+        import json as _json, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "h.json"
+            p.write_text(_json.dumps({"entries": [
+                {"ts": "2026-01-01", "technique": "crossover",
+                 "overall": 70},
+                {"ts": "2026-01-02", "technique": "crossover",
+                 "overall": 71, "tier": "pro"},
+                {"ts": "2026-01-03", "technique": "crossover",
+                 "overall": 72, "tier": "bogus"}]}))
+            tiers = [e["tier"] for e in hist.load(p)]
+        self.assertEqual(tiers, ["standard", "pro", "standard"])
+
+    def test_register_commands_tier_option(self):
+        import register_commands
+        analyze = next(c for c in register_commands.COMMANDS
+                       if c["name"] == "analyze")
+        tier = next(o for o in analyze["options"] if o["name"] == "tier")
+        self.assertFalse(tier["required"])
+        self.assertEqual([c["value"] for c in tier["choices"]],
+                         ["standard", "pro"])
+
+    def test_run_job_tier_wiring(self):
+        import run_job
+        args = run_job.parse_args(["--tier", "pro"])
+        self.assertEqual(args.tier, "pro")
+        self.assertEqual(run_job.source_from_args(args)["tier"], "pro")
+        embed = run_job.result_embed(80, False, 75, "cues", "視野",
+                                     tier="上位版（Colab GPU・RTMPose）")
+        fields = {f["name"]: f["value"] for f in embed["fields"]}
+        self.assertIn("上位版", fields["解析版"])
+        memo = run_job.capture_memo(
+            {"tier": "pro", "detection_rate": 1.0, "detected": 10,
+             "frame_count": 10, "genre": "auto"})
+        self.assertIn("上位版", memo)
+        self.assertIn("直接比較できない", run_job.PRO_TIER_NOTE)
+
+    def test_colab_auth_url_and_exchange(self):
+        import colab_auth
+        url = colab_auth.build_auth_url("cid", "http://127.0.0.1:9/",
+                                        "state1")
+        self.assertIn("access_type=offline", url)
+        self.assertIn("colaboratory", url)
+        self.assertIn("state=state1", url)
+
+        class Resp:
+            ok = True
+            status_code = 200
+
+            def json(self):
+                return {"refresh_token": "rt", "access_token": "at"}
+
+        out = colab_auth.exchange_code(
+            "cid", "sec", "code", "http://127.0.0.1:9/",
+            post=lambda *a, **k: Resp())
+        self.assertEqual(out["refresh_token"], "rt")
