@@ -71,6 +71,27 @@
     "pro_video_url": "",
     "pro_filename": "pro.mp4"
    }
+  },
+  {
+   "id": "a95544e6436d",
+   "ts": "2026-12-26T09:33:26+00:00",
+   "user_id": "963912153482543164",
+   "command": "analyze",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586315659812544612/IMG_0723.mov?ex=6b30db15&is=6b2f8995&hm=d111544b1ff88227a4a436481e666e4934a7a3aeec9f6bbcd54f29b37a8e6c49&",
+    "filename": "IMG_0723.mov",
+    "youtube_url": "",
+    "drill": "",
+    "start": "",
+    "end": "",
+    "focus": "",
+    "hand": "",
+    "mirror": false,
+    "pro_mode": "auto",
+    "pro_template": "",
+    "pro_video_url": "",
+    "pro_filename": "pro.mp4"
+   }
   }
  ]
 }
