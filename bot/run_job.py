@@ -125,9 +125,20 @@ GENRE_LABELS = {"auto": "自動", "skate": "スケート",
                 "shooting": "シュート", "passing": "パス"}
 
 
+TIER_LABELS = {"standard": "通常版", "pro": "上位版（Colab GPU・RTMPose）"}
+PRO_TIER_NOTE = ("🚀 上位版（Colab GPU・RTMPose）で解析しました。"
+                 "骨格の取り方が通常版（MediaPipe）と違うため、"
+                 "スコアは通常版と直接比較できない場合があります。")
+
+
+def tier_label(result: Dict) -> str:
+    return TIER_LABELS.get(result.get("tier") or "standard", "通常版")
+
+
 def capture_memo(result: Dict) -> str:
-    """撮影条件メモ: detection rate / clip length / genre / hand."""
-    parts = [f"検出率 {result['detection_rate']:.0%}"
+    """撮影条件メモ: tier / detection rate / clip length / genre / hand."""
+    parts = [tier_label(result),
+             f"検出率 {result['detection_rate']:.0%}"
              f"（{result['detected']}/{result['frame_count']}フレーム）"]
     rel = result.get("reliability") or {}
     if rel.get("label"):
@@ -167,7 +178,7 @@ def classify_hint(result: Dict) -> str:
 
 def result_embed(overall: int, is_pb: bool, prev_best, cues: str,
                  top_fix: str, capture: str = "",
-                 shooting: str = "") -> Dict:
+                 shooting: str = "", tier: str = "") -> Dict:
     if prev_best is None:
         best_text = "初記録"
     else:
@@ -182,7 +193,9 @@ def result_embed(overall: int, is_pb: bool, prev_best, cues: str,
             {"name": "今回", "value": f"**{overall}点**", "inline": True},
             {"name": "自己ベスト比", "value": best_text, "inline": True},
             {"name": "最優先改善", "value": top_fix[:200], "inline": True},
-        ] + ([{"name": "🥅 シュート指標", "value": shooting[:500],
+        ] + ([{"name": "解析版", "value": tier[:100],
+               "inline": True}] if tier else [])
+        + ([{"name": "🥅 シュート指標", "value": shooting[:500],
                "inline": False}] if shooting else [])
         + ([{"name": "📷 撮影条件", "value": capture[:200],
              "inline": False}] if capture else []),
@@ -216,6 +229,8 @@ def source_from_args(args) -> Dict:
             "pro_video_url": getattr(args, "pro_video_url", "") or "",
             "pro_filename": safe_name(
                 getattr(args, "pro_filename", "") or "pro.mp4"),
+            "tier": "pro" if getattr(args, "tier", "") == "pro"
+                    else "standard",
             "mirror": bool(getattr(args, "mirror", False))}
 
 
@@ -376,7 +391,9 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
             mirror=mirror, hand=getattr(args, "hand", "") or None,
             pro_mode=getattr(args, "pro_mode", "") or "auto",
             pro_template=getattr(args, "pro_template", "") or None,
-            pro_video_path=pro_src)
+            pro_video_path=pro_src,
+            tier=getattr(args, "tier", "") or "standard",
+            colab_video_url=args.video_url or None)
     except pipeline.LowDetectionError as exc:
         return low_detection_result(
             exc, safe_name(args.filename or src.name),
@@ -397,6 +414,10 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
     card = render.score_card(result, out / "score.png", best)
     keyframes = render.keyframe_sheet(result, out / "keyframes.png")
     cues = render.coaching_cues(result, best) + "\n\n" + drills.drill_text(result["doc"])
+    if result.get("tier") == "pro":
+        cues += f"\n\n{PRO_TIER_NOTE}"
+    if result.get("tier_fallback"):
+        cues += f"\n\n⚠️ {result['tier_fallback']}。"
     if result.get("pro_fallback"):
         cues += f"\n\n⚠️ {result['pro_fallback']}。"
     elif result.get("pro_label"):
@@ -417,7 +438,8 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                          prev_best["overall"] if prev_best else None,
                          cues, top_fix, capture=capture_memo(result),
                          shooting=shoot_text.replace(
-                             "🥅 **シュート指標** ", ""))
+                             "🥅 **シュート指標** ", ""),
+                         tier=tier_label(result))
     source = None
     if args.video_url:
         source = {"video_url": args.video_url,
@@ -430,7 +452,8 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                   "pro_template": result.get("pro_template") or "",
                   "pro_video_url": getattr(args, "pro_video_url", "") or "",
                   "pro_filename": safe_name(
-                      getattr(args, "pro_filename", "") or "pro.mp4")}
+                      getattr(args, "pro_filename", "") or "pro.mp4"),
+                  "tier": result.get("tier_requested") or "standard"}
     entry = hist.make_entry(result["doc"],
                             user_id=getattr(args, "user_id", "") or None,
                             source=source, tags=getattr(args, "tags", ""))
@@ -457,6 +480,9 @@ def job_analyze(args, work: Path, out: Path) -> Dict:
                         "pro_template": result.get("pro_template"),
                         "pro_label": result.get("pro_label"),
                         "pro_fallback": result.get("pro_fallback"),
+                        "tier": result.get("tier"),
+                        "tier_requested": result.get("tier_requested"),
+                        "tier_fallback": result.get("tier_fallback"),
                         "shooting": result.get("shooting"),
                         "puck_detection_rate": (
                             result["puck_track"]["rate"]
@@ -526,6 +552,9 @@ def parse_args(argv=None):
     p.add_argument("--pro-video-url", default=env("JOB_PRO_VIDEO_URL", ""))
     p.add_argument("--pro-video-file", default=env("JOB_PRO_VIDEO_FILE", ""))
     p.add_argument("--pro-filename", default=env("JOB_PRO_FILENAME", ""))
+    p.add_argument("--tier", default=env("JOB_TIER", ""),
+                   choices=["", "standard", "pro"],
+                   help="解析版 standard=通常版（既定）/ pro=上位版Colab GPU")
     p.add_argument("--mirror", action="store_true",
                    default=env("JOB_MIRROR", "").lower() in ("1", "true", "yes"),
                    help="左右反転して再解析（利き手入替）")
@@ -548,7 +577,11 @@ def main(argv=None) -> int:
         edit_original(args.application_id, args.interaction_token,
                       "📥 受付しました。ジョブを開始します…", args.channel_id)
         edit_original(args.application_id, args.interaction_token,
-                      "🔍 解析中です（数十秒〜数分）…" if args.command == "analyze"
+                      ("🚀 上位版（Colab GPU）で解析中です"
+                       "（ランタイム起動込みで数分〜10分ほど）…"
+                       if getattr(args, "tier", "") == "pro"
+                       else "🔍 解析中です（数十秒〜数分）…")
+                      if args.command == "analyze"
                       else "🔍 処理中です…", args.channel_id)
     try:
         with tempfile.TemporaryDirectory(prefix="hm-job-") as td:

@@ -7,7 +7,7 @@
 
 | コマンド | 内容 |
 |---|---|
-| `/analyze video [drill] [pro_mode] [pro_template] [pro_video] [start] [end] [focus] [hand]` | フォーム解析（**プライベート/スレッド内のみ**、必須はvideoだけ他は全部任意）。drill省略時はプライベート内セレクト選択→チャンネル既定→自動分類。比較対象は pro_mode で自動/お手本リスト/自分の動画 |
+| `/analyze video [drill] [pro_mode] [pro_template] [pro_video] [start] [end] [focus] [hand] [tags] [tier]` | フォーム解析（**プライベート/スレッド内のみ**、必須はvideoだけ他は全部任意）。drill省略時はプライベート内セレクト選択→チャンネル既定→自動分類。比較対象は pro_mode で自動/お手本リスト/自分の動画。tier省略で通常版、「上位版 Colab GPU」は精密だが数分〜10分（下記） |
 | `/iq youtube_url [start] [end]` | プロの試合動画をGeminiで戦術解説（要GEMINI_API_KEY） |
 | `/match video` | 自分の試合切り抜きをGeminiで判断分析（要GEMINI_API_KEY、60秒以内推奨） |
 | `/help` | 使い方Embed＋ボタン（プライベート作成/プロ一覧/自己ベスト/クイズ）、自分だけ表示 |
@@ -152,6 +152,7 @@ Discord /analyze
 | Cloudflare Worker var | `DISCORD_PUBLIC_KEY` | Discord Developer Portal > アプリ > General Information > Public Key（公開値） |
 | GitHub Actions secret | `DISCORD_TOKEN` | Discord Developer Portal > アプリ > Bot > Reset Token |
 | GitHub Actions secret | `GEMINI_API_KEY`（任意） | Google AI Studio。/iq /match と改善キュー生成用 |
+| GitHub Actions secret | `COLAB_OAUTH_CLIENT_ID` / `COLAB_OAUTH_CLIENT_SECRET` / `COLAB_OAUTH_REFRESH_TOKEN`（任意） | 上位版（tier=pro）用。下記セットアップで取得 |
 
 ### 手順
 
@@ -190,6 +191,50 @@ Discord /analyze
 - 履歴は `bot/data/history.json` をActionsがコミットバックするので
   キャッシュ消失で消えることはない（下記データ永続化参照）
 - 同時実行はconcurrencyで直列化（後から来た分はキュー待ち）
+
+### 上位版（Colab GPU）のセットアップ（任意）
+
+`/analyze` の `tier` で解析の版を選べる。デフォルトは**通常版**
+（Actions上でMediaPipe、数十秒〜数分）。**上位版**（tier=pro）は
+公式Colab MCP経由でColab GPUランタイムを起動し、RTMPose
+（rtmlib balanced）で全フレーム骨格抽出してランドマークだけを
+Actionsへ返す（採点・描画・投稿は通常版と同じ経路）。精密な代わりに
+ランタイム起動＋pip込みで数分〜10分ほどかかり、骨格の取り方が違うため
+**スコアは通常版と直接比較できない場合がある**（結果Embedにも注記）。
+履歴には tier が保存され、旧記録は通常版扱い。Colabへ渡すのは
+動画のCDN URLと切り取り範囲等の解析パラメータだけで、Discordトークン等の
+秘密は渡さない。ランタイムは解析後に必ず削除する（CU浪費防止）。
+
+未設定のまま tier=pro を指定しても落ちず、通常版で解析して
+「上位版は未設定のため通常版で実行」と結果に明記する。GPU割当が
+取れない等の失敗時も同様に通常版へフォールバックする。
+
+有効化手順（1回だけ、自分のPCで）:
+
+1. [Google Cloud Console](https://console.cloud.google.com/) で
+   プロジェクトを作成し、**Colab API** を有効化する
+   （APIとサービス > ライブラリ > "Colab" で検索）
+2. OAuth同意画面を設定（外部、テストユーザーに自分のGoogleアカウントを
+   追加）し、認証情報 > OAuthクライアントIDを作成。
+   アプリケーションの種類は**デスクトップアプリ**。
+   クライアントIDとクライアントシークレットを控える
+3. 自分のPCで次を実行し、ブラウザの同意画面で許可する
+   （スコープは `https://www.googleapis.com/auth/colaboratory`）:
+   ```bash
+   cd HockeyMotion/bot
+   python colab_auth.py   # クライアントID/シークレットを入力
+   ```
+4. 表示された `COLAB_OAUTH_CLIENT_ID` / `COLAB_OAUTH_CLIENT_SECRET` /
+   `COLAB_OAUTH_REFRESH_TOKEN` の3つを、GitHubリポジトリの
+   Settings > Secrets and variables > Actions に登録する
+   （refresh tokenはパスワード相当。チャットやリポジトリに貼らない）
+5. Discordで `/analyze` の tier に「上位版 Colab GPU」を選んで動作確認。
+   結果Embedの「解析版」が上位版になっていれば成功
+
+注意: 無料アカウントのColab GPUは割当上限があり、使いすぎると
+一時的にGPUが取れなくなる（その間は通常版フォールバック）。
+refresh tokenは長期間未使用・パスワード変更等で失効することがあり、
+その場合は手順3〜4をやり直す。
 
 ## ローカル実行（開発）
 

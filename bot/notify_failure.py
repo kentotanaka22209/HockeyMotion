@@ -42,7 +42,9 @@ def main() -> int:
               "pro_mode": os.environ.get("JOB_PRO_MODE", ""),
               "pro_template": os.environ.get("JOB_PRO_TEMPLATE", ""),
               "pro_video_url": os.environ.get("JOB_PRO_VIDEO_URL", ""),
-              "pro_filename": os.environ.get("JOB_PRO_FILENAME", "")}
+              "pro_filename": os.environ.get("JOB_PRO_FILENAME", ""),
+              "tier": "pro" if os.environ.get("JOB_TIER") == "pro"
+                      else "standard"}
     try:
         import failed_jobs
         if failed_jobs.has_source(source):

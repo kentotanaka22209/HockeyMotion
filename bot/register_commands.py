@@ -53,6 +53,10 @@ PRO_TEMPLATE_CHOICES = [
     {"name": "スラップショット", "value": "pro_slap_shot_front"},
     {"name": "スイープパス", "value": "pro_sweep_pass_front"},
 ]
+TIER_CHOICES = [
+    {"name": "通常版（速い・おすすめ）", "value": "standard"},
+    {"name": "上位版 Colab GPU（精密・数分〜10分）", "value": "pro"},
+]
 FOCUS_CHOICES = [
     {"name": "左", "value": "left"},
     {"name": "中央", "value": "center"},
@@ -85,6 +89,8 @@ COMMANDS = [
              "type": 3, "required": False, "choices": HAND_CHOICES},
             {"name": "tags", "description": "【任意】あとで探す用タグ（例: 試合前,膝）/findで検索",
              "type": 3, "required": False, "max_length": 120},
+            {"name": "tier", "description": "【任意】解析の版。省略で通常版。上位版はColab GPUで精密だが時間がかかる",
+             "type": 3, "required": False, "choices": TIER_CHOICES},
         ],
     },
     {

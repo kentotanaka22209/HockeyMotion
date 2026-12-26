@@ -705,13 +705,82 @@ def comparison_diffs(mine: Dict, pro: Dict) -> List[Dict]:
     return out
 
 
+TIERS = ("standard", "pro")
+TIER_LABELS = {"standard": "通常版", "pro": "上位版（Colab GPU・RTMPose）"}
+
+
+def normalize_tier(value) -> str:
+    """Unknown/legacy tier values are the standard tier."""
+    return "pro" if value == "pro" else "standard"
+
+
+def _align_colab_poses(raw_poses, colab_w, colab_h, local_frames,
+                       local_w, local_h):
+    """Map Colab landmarks onto the locally normalized video.
+
+    Both sides apply identical ffmpeg normalization, so dimensions
+    and frame counts should already match; scale/resample defensively
+    so a small ffmpeg version difference cannot shift the overlay."""
+    sx = (local_w / colab_w) if colab_w else 1.0
+    sy = (local_h / colab_h) if colab_h else 1.0
+    n_local, n_colab = local_frames, len(raw_poses)
+    aligned = []
+    for i in range(n_local):
+        j = i if n_colab == n_local else min(
+            n_colab - 1, round(i * (n_colab - 1) / max(1, n_local - 1)))
+        pose = raw_poses[j]
+        if pose is None:
+            aligned.append(None)
+        else:
+            aligned.append({k: [v[0] * sx, v[1] * sy, v[2]]
+                            for k, v in pose.items()})
+    return aligned
+
+
+def _extract_poses_pro(norm: Path, video_url: str, start, end,
+                       mirror, focus):
+    """上位版: RTMPose extraction on Colab GPU, landmarks only.
+
+    Returns the extract_poses_focus tuple shape plus an info dict.
+    Raises colab_pro.ColabError (incl. not-configured) for fallback.
+    Frames are decoded locally so rendering/puck tracking are
+    byte-identical to the standard tier."""
+    import colab_pro
+    frames_bgr = _decode_frames(norm)
+    if not frames_bgr:
+        raise colab_pro.ColabError("正規化動画を読み取れませんでした")
+    h, w = frames_bgr[0].shape[:2]
+    cap = cv2.VideoCapture(str(norm))
+    fps = float(cap.get(cv2.CAP_PROP_FPS)) or 30.0
+    cap.release()
+    # focus arrives already mirror-adjusted by analyze_video; the
+    # remote code mirrors the video itself, matching that focus.
+    remote = colab_pro.extract_poses_colab(
+        video_url, start=start or 0.0, end=end, mirror=mirror,
+        focus=focus)
+    raw = _align_colab_poses(remote["poses"], remote["w"], remote["h"],
+                             len(frames_bgr), w, h)
+    detected = sum(1 for p in raw if p is not None)
+    if detected < 4:
+        raise LowDetectionError(detected, len(raw))
+    smoothed = accuracy.refine_poses(raw, B.POSE_KEYS, fps)
+    knees: List[Optional[Tuple[float, float]]] = [None] * len(raw)
+    info = {"backend": remote.get("backend") or "rtmpose-colab",
+            "device": remote.get("device") or "",
+            "mode": remote.get("mode") or "",
+            "runtime_spec": remote.get("runtime_spec") or ""}
+    return smoothed, knees, frames_bgr, w, h, fps, detected, info
+
+
 def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
                   start: float = 0.0, end: Optional[float] = None,
                   focus: str = "center", title: str = "解析",
                   mirror: bool = False, hand: Optional[str] = None,
                   pro_mode: str = "auto",
                   pro_template: Optional[str] = None,
-                  pro_video_path: Optional[Path] = None) -> Dict:
+                  pro_video_path: Optional[Path] = None,
+                  tier: str = "standard",
+                  colab_video_url: Optional[str] = None) -> Dict:
     """Full pipeline. Returns dict with doc (hymotion-v2), pro_doc,
     pro_video path, normalized video path, dtw map/distance, diffs,
     detection rate.
@@ -720,20 +789,54 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
     "template" = manifest template pro_template, "custom" = analyze
     the uploaded pro_video_path as the pro. Template/custom failures
     fall back to auto (then to score-only) with pro_fallback set,
-    never failing the whole analysis."""
+    never failing the whole analysis.
+
+    Tier: "standard" (default, MediaPipe on the Actions runner) or
+    "pro" （上位版: RTMPose extraction on a Colab GPU via
+    bot/colab_pro.py, needs colab_video_url = the Discord CDN URL).
+    Pro failures -- unconfigured secrets, no GPU quota, MCP errors --
+    fall back to standard with tier_fallback set, never failing the
+    whole analysis. Result/doc carry tier (actually used),
+    tier_requested and tier_fallback."""
     workdir.mkdir(parents=True, exist_ok=True)
     norm = normalize_video(src, workdir / "normalized.mp4", start, end,
                            mirror=mirror)
     if mirror:
         focus = mirror_focus(focus)
-    poses, knees, frames_bgr, w, h, fps, detected = extract_poses_cached(
-        norm, focus,
-        Path(os.environ.get("POSE_CACHE_DIR", "/tmp/hm-pose-cache")) /
-        (hashlib.sha256(_video_sha256(Path(src)).encode()).hexdigest()[:16]
-         + ".json"),
-        key_override=(f"{_video_sha256(Path(src))}:{start}:{end}:"
-                      f"{mirror}:{focus}:" +
-                      os.environ.get("POSE_BACKEND", "mediapipe")))
+    tier_requested = normalize_tier(tier)
+    tier_used, tier_fallback, tier_info = "standard", None, {}
+    poses = None
+    if tier_requested == "pro":
+        if not colab_video_url:
+            tier_fallback = ("上位版は動画URL経由でのみ使えるため、"
+                             "通常版で実行しました")
+        else:
+            try:
+                (poses, knees, frames_bgr, w, h, fps, detected,
+                 tier_info) = _extract_poses_pro(
+                     norm, colab_video_url, start, end, mirror, focus)
+                tier_used = "pro"
+            except LowDetectionError:
+                raise  # genuine low detection: same gate as standard
+            except Exception as exc:
+                import colab_pro
+                if isinstance(exc, colab_pro.ColabNotConfigured):
+                    tier_fallback = ("上位版は未設定のため、"
+                                     "通常版で実行しました")
+                else:
+                    tier_fallback = (
+                        "上位版（Colab GPU）で解析できなかったため、"
+                        f"通常版で実行しました（{exc}）")
+                poses = None
+    if poses is None:
+        poses, knees, frames_bgr, w, h, fps, detected = extract_poses_cached(
+            norm, focus,
+            Path(os.environ.get("POSE_CACHE_DIR", "/tmp/hm-pose-cache")) /
+            (hashlib.sha256(_video_sha256(Path(src)).encode()).hexdigest()[:16]
+             + ".json"),
+            key_override=(f"{_video_sha256(Path(src))}:{start}:{end}:"
+                          f"{mirror}:{focus}:" +
+                          os.environ.get("POSE_BACKEND", "mediapipe")))
     rate = check_detection_rate(detected, len(poses))  # gate before scoring
     base_hand = hand if hand in ("left", "right") else "right"
     handed = ("left" if base_hand == "right" else "right") if mirror else base_hand
@@ -767,6 +870,11 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
         axes = doc["scores"]["axes"]
         doc["scores"]["overall"] = int(round(
             sum(axes[a] * wgt for a, wgt in weights.items())))
+    doc["meta"]["tier"] = tier_used
+    doc["meta"]["tier_requested"] = tier_requested
+    doc["meta"]["tier_fallback"] = tier_fallback
+    doc["meta"]["pose_backend"] = tier_info.get(
+        "backend", os.environ.get("POSE_BACKEND", "mediapipe"))
     doc["meta"]["genre"] = genre
     doc["meta"]["genre_label"] = GENRES[genre]["label"]
     doc["meta"]["mirror"] = bool(mirror)
@@ -864,6 +972,8 @@ def analyze_video(src: Path, workdir: Path, drill: Optional[str] = None,
             "pro_mode": pro_mode, "pro_template": pro_template,
             "pro_label": pro_label, "pro_fallback": pro_fallback,
             "reliability": reliability,
+            "tier": tier_used, "tier_requested": tier_requested,
+            "tier_fallback": tier_fallback, "tier_info": tier_info,
             "fps": fps, "duration_sec": round(len(poses) / fps, 1) if fps else None}
 
 

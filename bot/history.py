@@ -56,7 +56,9 @@ def load(path: Path = DEFAULT_PATH) -> List[Dict]:
             if math.isfinite(fv):
                 clean_axes[str(k)] = max(0.0, min(100.0, fv))
         e = {**e, "overall": int(overall) if overall == int(overall) else overall,
-             "axes": clean_axes, "tags": parse_tags(e.get("tags"))}
+             "axes": clean_axes, "tags": parse_tags(e.get("tags")),
+             # Legacy/unknown tier = standard (pre-上位版 records).
+             "tier": "pro" if e.get("tier") == "pro" else "standard"}
         out.append(e)
     return out
 
@@ -102,6 +104,8 @@ def make_entry(doc: Dict, message_url: Optional[str] = None,
                      "weight_transfer_vel", "quick_release_ms")},
         # Shooting-mode metrics (None for non-shooting analyses).
         "shooting": doc.get("shooting"),
+        # Analysis tier actually used (standard/pro; legacy = standard).
+        "tier": "pro" if doc["meta"].get("tier") == "pro" else "standard",
         # Comparison target actually used (auto/template/custom).
         "pro_mode": (doc.get("comparison") or {}).get("pro_mode"),
         "pro_id": (doc.get("comparison") or {}).get("pro_id"),
