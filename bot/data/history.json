@@ -357,11 +357,11 @@
    "technique": "wrist_shot",
    "overall": 61,
    "axes": {
-    "stance": 91,
-    "rom_power": 46,
-    "vision": 100,
-    "tempo_release": 25,
-    "stability": 100
+    "stance": 91.0,
+    "rom_power": 46.0,
+    "vision": 100.0,
+    "tempo_release": 25.0,
+    "stability": 100.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -396,6 +396,52 @@
     "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586251412977885362/IMG_0514.mov?ex=6b309f3f&is=6b2f4dbf&hm=c0f202ed03ddd31d938316c4ef844ac6a6b875cd723ce348d19d45889c8d2b98&",
     "filename": "IMG_0514.mov",
     "drill": "shooting",
+    "focus": "center",
+    "start": "",
+    "end": "",
+    "mirror": false,
+    "hand": "",
+    "pro_mode": "auto",
+    "pro_template": "",
+    "pro_video_url": "",
+    "pro_filename": "pro.mp4",
+    "tier": "pro"
+   },
+   "tags": []
+  },
+  {
+   "id": "ba5222059d7d",
+   "genre": "handling",
+   "ts": "2026-12-26T08:35:37+00:00",
+   "technique": "stickhandling",
+   "overall": 94,
+   "axes": {
+    "stance": 71,
+    "rom_power": 100,
+    "vision": 100,
+    "tempo_release": 100,
+    "stability": 97
+   },
+   "summary": {
+    "look_up_ratio": 1.0,
+    "avg_knee_angle": 157.6,
+    "dribble_hz": 3.02,
+    "weight_transfer_vel": 1.711,
+    "quick_release_ms": 1333.3
+   },
+   "shooting": null,
+   "tier": "pro",
+   "pro_mode": "auto",
+   "pro_id": "pro_handling_front",
+   "pro_label": "自動選択プロ",
+   "reliability": "高",
+   "detection_rate": 1.0,
+   "message_url": "https://discord.com/channels/1585884257161711710/1586301449262858261/1586301452131770462",
+   "user_id": "963912153482543164",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1585893892577034261/1586300951424405515/IMG_0720.mov?ex=6b30cd62&is=6b2f7be2&hm=926e3a99bc76454314e3c45cdb29e5095022567664fb2760fd538598a4ebfd03&",
+    "filename": "IMG_0720.mov",
+    "drill": "handling",
     "focus": "center",
     "start": "",
     "end": "",
