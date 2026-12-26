@@ -1950,15 +1950,27 @@ class ColabProTierTest(unittest.TestCase):
             def call_tool(self, name, arguments=None, timeout=60):
                 calls.append((name, arguments or {}))
                 if name == "list_runtime_specs":
-                    return {"structuredContent": {"specs": [
-                        {"id": "cpu-basic", "accelerator": "CPU"},
-                        {"id": "gpu-t4", "accelerator": "T4 GPU"}]}}
+                    return {"structuredContent": {"runtimeSpecs": [
+                        {"eligible": True, "key": {
+                            "variant": "VARIANT_CPU",
+                            "accelerator": "NONE",
+                            "shape": "SHAPE_STANDARD"}},
+                        {"eligible": True, "key": {
+                            "variant": "VARIANT_GPU",
+                            "accelerator": "T4",
+                            "shape": "SHAPE_HIGHMEM"}},
+                        {"eligible": True, "key": {
+                            "variant": "VARIANT_GPU",
+                            "accelerator": "T4",
+                            "shape": "SHAPE_STANDARD"}}]}}
                 if name == "list_runtimes":
                     return {"structuredContent": {"runtimes": []}}
                 if name == "create_runtime":
-                    return {"structuredContent": {"runtimeId": "rt-1"}}
+                    return {"structuredContent":
+                            {"name": "runtimes/rt-1"}}
                 if name == "create_session":
-                    return {"structuredContent": {"sessionId": "sess-1"}}
+                    return {"structuredContent": {"name":
+                            "runtimes/rt-1/sessions/sess-1"}}
                 if name == "execute_code":
                     if fail_execute:
                         raise colab_pro.ColabError("boom")
@@ -1985,10 +1997,14 @@ class ColabProTierTest(unittest.TestCase):
     def test_gpu_spec_preferred_and_cpu_never_chosen(self):
         import colab_pro
         value, _ = colab_pro.select_gpu_spec(
-            {"structuredContent": {"specs": [
-                {"id": "cpu", "name": "CPU only"},
-                {"id": "t4", "name": "T4 GPU"}]}})
-        self.assertEqual(value, "t4")
+            {"structuredContent": {"runtimeSpecs": [
+                {"eligible": True, "key": {"variant": "VARIANT_CPU",
+                 "accelerator": "NONE", "shape": "SHAPE_STANDARD"}},
+                {"eligible": False, "key": {"variant": "VARIANT_GPU",
+                 "accelerator": "H100", "shape": "SHAPE_STANDARD"}},
+                {"eligible": True, "key": {"variant": "VARIANT_GPU",
+                 "accelerator": "T4", "shape": "SHAPE_STANDARD"}}]}})
+        self.assertEqual(value["accelerator"], "T4")
         with self.assertRaises(colab_pro.ColabError):
             colab_pro.select_gpu_spec(
                 {"structuredContent": {"specs": [{"id": "cpu"}]}})
@@ -2007,7 +2023,13 @@ class ColabProTierTest(unittest.TestCase):
                                  "create_runtime", "create_session",
                                  "execute_code", "delete_runtime"])
         create_args = dict(calls)["create_runtime"]
-        self.assertEqual(create_args["runtimeSpec"], "gpu-t4")
+        spec = create_args["runtime"]["runtimeSpec"]
+        self.assertEqual(spec["accelerator"], "T4")
+        self.assertEqual(spec["shape"], "SHAPE_STANDARD")
+        self.assertEqual(dict(calls)["create_session"],
+                         {"parent": "runtimes/rt-1"})
+        self.assertEqual(dict(calls)["execute_code"]["session"],
+                         "runtimes/rt-1/sessions/sess-1")
         self.assertIn("requestId", create_args)
         # Secrets never go to Colab: only the video URL + params.
         code = dict(calls)["execute_code"]["code"]
@@ -2022,7 +2044,8 @@ class ColabProTierTest(unittest.TestCase):
             colab_pro.extract_poses_colab(
                 "https://cdn.discordapp.com/x.mp4", client=client)
         self.assertEqual(calls[-1][0], "delete_runtime")
-        self.assertEqual(calls[-1][1], {"runtimeId": "rt-1"})
+        self.assertEqual(calls[-1][1], {"name": "runtimes/rt-1",
+                                        "allowMissing": True})
 
     def test_parse_remote_result_rejects_garbage(self):
         import colab_pro
