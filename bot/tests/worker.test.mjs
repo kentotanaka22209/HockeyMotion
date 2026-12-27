@@ -154,8 +154,8 @@ test("help is ephemeral with buttons", async () => {
   assert.equal(data.data.flags, 64);
   const ids = data.data.components.flatMap(r =>
     r.components.map(c => c.custom_id));
-  assert.deepEqual(ids, ["help:category", "panel:private", "help:pro",
-                         "help:pb", "help:quiz"]);
+  assert.deepEqual(ids, ["panel:private", "panel:records",
+                         "panel:iq-menu", "help:pro"]);
   const desc = data.data.embeds[0].description;
   assert.match(desc, /3ステップ/);
   assert.match(desc, /必須は動画だけ/);
@@ -609,10 +609,10 @@ test("pro selection gate: custom needs pro_video, template needs choice", async 
     data: { name: "analyze", options, resolved: { attachments: att } } });
   const noPro = await body(__test.checkAnalyzeGate(ENV, analyze("pro-u1", [
     { name: "video", value: "v1" }, { name: "pro_mode", value: "custom" }])));
-  assert.match(noPro.data.content, /pro_video/);
+  assert.match(noPro.data.content, /比較対象の動画/);
   const noTpl = await body(__test.checkAnalyzeGate(ENV, analyze("pro-u2", [
     { name: "video", value: "v1" }, { name: "pro_mode", value: "template" }])));
-  assert.match(noTpl.data.content, /pro_template/);
+  assert.match(noTpl.data.content, /テンプレート/);
   assert.equal(__test.checkAnalyzeGate(ENV, analyze("pro-u3", [
     { name: "video", value: "v1" }, { name: "pro_mode", value: "custom" },
     { name: "pro_video", value: "p1" }])), null);
@@ -654,8 +654,8 @@ test("result pro select re-analyzes with chosen template; custom guides", async 
   const guide = await body(await __test.handleComponent(ENV,
     interaction("result:pro:entry1:proowner", "proowner", { values: ["custom"] }),
     ctx()));
-  assert.match(guide.data.content, /pro_mode/);
-  assert.match(guide.data.content, /pro_video/);
+  assert.match(guide.data.content, /解析オプション/);
+  assert.match(guide.data.content, /比較対象の動画/);
   const guide2 = await body(await __test.handleComponent(ENV,
     interaction("result:pro-custom:entry1:owner1", "owner1"), ctx()));
   assert.match(guide2.data.content, /自前プロ/);
@@ -1638,6 +1638,168 @@ test("mirror re-analyze preserves tier from history source", async () => {
 test("help mentions tier option", async () => {
   const resp = __test.handleHelp();
   const data = await body(resp);
-  assert.match(data.data.embeds[0].description, /tier/);
+  assert.match(data.data.embeds[0].description, /解析版/);
   assert.match(data.data.embeds[0].description, /上位版/);
+  // button-first: no slash-command catalogue in help
+  assert.doesNotMatch(data.data.embeds[0].description, /\/mystats|\/pb|\/quiz/);
+});
+
+// ---- Button-first UI: 91 former commands reachable without slash ----
+// Fixed list of the pre-2026-12-27 registered commands (94 total).
+const OLD_COMMANDS = ["analyze","iq","pb","leaderboard","pro","admin","help","mystats","quiz","compare","find","goal","drill","streak","report","checklist","badge","today","next","consistency","forecast","axis","plan","warmup","season","milestone","calendar","export","sessions","peak","volume","recovery","distribution","weekday","balance","momentum","hour","grade","records","improve","focus","tags","recent","synergy","gap","range","plateau","firstlast","variety","percentile","efficiency","heatmap","volatility","bestday","axisgap","depth","weekend","ceiling","peakwindow","rhythm","weaktrend","drought","sessionbest","techgap","quality","coverage","metrics","genremix","promix","shooting","handmix","tagrate","prouse","detecttrend","archive","strongtrend","techtrend","conftrend","topclips","floortrend","lowclips","genretrend","recentbest","tagperf","handperf","mirrorperf","voltrend","consisttrend","comeback","outlier","dormant","climb","voice","match"];
+
+test("all 91 former commands are in the button/select/modal UI", () => {
+  const inMenu = Object.values(__test.STATS_CATEGORIES)
+    .flatMap(c => c.items.map(([n]) => n));
+  assert.equal(inMenu.length, 89);
+  assert.equal(new Set(inMenu).size, 89);
+  for (const [key, cat] of Object.entries(__test.STATS_CATEGORIES))
+    assert.ok(cat.items.length <= 25, `${key} select over 25 options`);
+  const reachable = new Set([...inMenu, "iq", "match",
+                             "analyze", "help", "admin"]);
+  assert.deepEqual([...reachable].sort(), [...OLD_COMMANDS].sort());
+  // every menu item has a handler; arg commands have a modal
+  for (const name of inMenu)
+    assert.equal(typeof __test.INSTANT_HANDLERS[name], "function", name);
+});
+
+test("records menu and category select run a record view", async () => {
+  const calls = mockFetch((url) => url.includes("history.json")
+    ? { json: { entries: [{ user_id: "owner1", technique: "wrist_shot",
+        overall: 80, ts: "2026-12-24T00:00:00Z" }] } } : {});
+  const menu = await body(await __test.handleComponent(ENV,
+    interaction("panel:records"), ctx()));
+  const catIds = menu.data.components[0].components.map(c => c.custom_id);
+  assert.deepEqual(catIds, ["panel:stats:basic", "panel:stats:trend",
+    "panel:stats:axis", "panel:stats:mix", "panel:stats:habit"]);
+  const sel = await body(await __test.handleComponent(ENV,
+    interaction("panel:stats:basic"), ctx()));
+  assert.equal(sel.data.components[0].components[0].custom_id,
+    "stats:run:basic");
+  // no-arg item runs immediately (deferred ephemeral, then edit)
+  const c = ctx();
+  const inter = interaction("stats:run:basic", "owner1",
+    { values: ["recent"] });
+  inter.channel_id = "1585889371859722421"; // growth_log
+  const resp = await __test.handleComponent(ENV, inter, c);
+  assert.equal((await body(resp)).type, 5);
+  await Promise.all(c.pending);
+  const edit = calls.find(x => x.url.includes("/messages/@original"));
+  assert.ok(edit, "result edited into ephemeral reply");
+  // arg item opens a modal instead
+  const modal = await body(await __test.handleComponent(ENV,
+    interaction("stats:run:basic", "owner1", { values: ["find"] }), ctx()));
+  assert.equal(modal.type, 9);
+  assert.equal(modal.data.custom_id, "stats:modal:find");
+  // unknown item refused
+  const bad = await body(await __test.handleComponent(ENV,
+    interaction("stats:run:basic", "owner1", { values: ["nope"] }), ctx()));
+  assert.match(bad.data.content, /未対応/);
+});
+
+test("stats modal parses drill labels and numbers", () => {
+  assert.deepEqual(__test.statsModalOpts("goal",
+    { target: "90", drill: "クロス" }), { target: 90, drill: "crossover" });
+  assert.deepEqual(__test.statsModalOpts("pb", { drill: "" }), {});
+  assert.equal(__test.statsModalOpts("goal", { target: "abc" }), null);
+  assert.equal(__test.statsModalOpts("pb", { drill: "謎" }), null);
+  assert.deepEqual(__test.statsModalOpts("checklist",
+    { genre: "シュート" }), { genre: "shooting" });
+});
+
+const modalInteraction = (custom_id, components, user = "owner1",
+                          channel = "private-chan") => ({
+  type: 5, application_id: "app", token: "tok", channel_id: channel,
+  guild_id: "guild1", member: { user: { id: user } },
+  data: { custom_id, components,
+    resolved: { attachments: {
+      v1: { url: "https://cdn.discordapp.com/attachments/1/2/v.mp4",
+            filename: "v.mp4", content_type: "video/mp4", size: 1000,
+            duration_secs: 10 },
+      p1: { url: "https://cdn.discordapp.com/attachments/1/3/pro.mp4",
+            filename: "pro.mp4", content_type: "video/mp4", size: 1000 },
+    } } },
+});
+const label = (component) => ({ type: 18, label: "x", component });
+
+test("analyze modal submit dispatches with prefs and attachments", async () => {
+  const calls = mockFetch((url) => url.includes("/channels/private-chan")
+    ? { text: JSON.stringify({ name: "private-owner1-0001", type: 0 }) }
+    : {});
+  __test.setPreference("modal-user", "tier", "pro");
+  __test.setPreference("modal-user", "hand", "left");
+  const c = ctx();
+  const resp = await __test.handleModal(ENV, modalInteraction(
+    "modal:analyze", [
+      label({ type: 19, custom_id: "video", values: ["v1"] }),
+      label({ type: 19, custom_id: "pro_video", values: [] }),
+      label({ type: 4, custom_id: "tags", value: "試合前" }),
+      label({ type: 4, custom_id: "start", value: "1" }),
+      label({ type: 4, custom_id: "end", value: "9" }),
+    ], "modal-user"), c);
+  const data = await body(resp);
+  assert.equal(data.type, 5);
+  assert.equal(data.data.flags, 64); // ephemeral ack
+  await Promise.all(c.pending);
+  const dispatch = calls.find(x => x.url.includes("analyze.yml"));
+  assert.ok(dispatch, "analyze.yml dispatched");
+  const inputs = JSON.parse(dispatch.opts.body).inputs;
+  assert.equal(inputs.command, "analyze");
+  assert.equal(inputs.video_url,
+    "https://cdn.discordapp.com/attachments/1/2/v.mp4");
+  assert.equal(inputs.tier, "pro");
+  assert.equal(inputs.hand, "left");
+  assert.equal(inputs.tags, "試合前");
+  assert.equal(inputs.start, "1");
+  assert.equal(inputs.end, "9");
+});
+
+test("analyze modal without video guides to fallback", async () => {
+  mockFetch(() => ({}));
+  const resp = await __test.handleModal(ENV, modalInteraction(
+    "modal:analyze", [label({ type: 19, custom_id: "video", values: [] })],
+    "modal-user2"), ctx());
+  assert.match((await body(resp)).data.content, /動画が選ばれていません/);
+});
+
+test("iq modal submit dispatches; bad URL refused", async () => {
+  const calls = mockFetch((url) => url.includes("/channels/")
+    ? { json: { name: "match-iq", type: 0 } } : {});
+  const c = ctx();
+  const resp = await __test.handleModal(ENV, modalInteraction("modal:iq", [
+    label({ type: 4, custom_id: "youtube_url",
+            value: "https://www.youtube.com/watch?v=abc" }),
+    label({ type: 4, custom_id: "start", value: "30" }),
+    label({ type: 4, custom_id: "end", value: "" }),
+  ], "iq-user", "1585889368088911916"), c);
+  assert.equal((await body(resp)).type, 5);
+  await Promise.all(c.pending);
+  const dispatch = calls.find(x => x.url.includes("analyze.yml"));
+  const inputs = JSON.parse(dispatch.opts.body).inputs;
+  assert.equal(inputs.command, "iq");
+  assert.equal(inputs.youtube_url, "https://www.youtube.com/watch?v=abc");
+  assert.equal(inputs.start, "30");
+  const bad = await __test.handleModal(ENV, modalInteraction("modal:iq", [
+    label({ type: 4, custom_id: "youtube_url",
+            value: "https://evil.example.com/x" }),
+  ], "iq-user", "1585889368088911916"), ctx());
+  assert.match((await body(bad)).data.content, /YouTube/);
+});
+
+test("analyze button opens modal only in private/thread", async () => {
+  mockFetch((url) => url.includes("/channels/chan1")
+    ? { text: JSON.stringify({ name: "general", type: 0 }) }
+    : url.includes("/channels/private-chan2")
+      ? { text: JSON.stringify({ name: "private-owner1-0001", type: 0 }) }
+      : {});
+  const guide = await body(await __test.handleComponent(ENV,
+    interaction("panel:analyze"), ctx()));
+  assert.match(guide.data.content, /自分専用チャンネル/);
+  const inter = interaction("panel:analyze");
+  inter.channel_id = "private-chan2";
+  const modal = await body(await __test.handleComponent(ENV, inter, ctx()));
+  assert.equal(modal.type, 9);
+  assert.equal(modal.data.custom_id, "modal:analyze");
+  const types = modal.data.components.map(r => r.component.type);
+  assert.deepEqual(types, [19, 19, 4, 4, 4]);
 });

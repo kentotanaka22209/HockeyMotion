@@ -140,15 +140,16 @@ class GraphJobTest(unittest.TestCase):
 
 class RegisterCommandsTest(unittest.TestCase):
     def test_new_commands_registered(self):
+        # Only 3 slash commands are registered; the other 91 former
+        # commands live in the button/select/modal UI menu.
         import register_commands
         names = [c["name"] for c in register_commands.COMMANDS]
-        for name in ("help", "mystats", "quiz", "plateau",
-                     "firstlast", "variety", "percentile",
-                     "efficiency"):
-            self.assertIn(name, names)
-        # Discord caps guild commands at 100; duplicates break PUT.
-        self.assertEqual(len(names), len(set(names)))
-        self.assertLessEqual(len(names), 100)
+        self.assertEqual(names, ["analyze", "help", "admin"])
+        for name in ("mystats", "quiz", "plateau", "firstlast",
+                     "variety", "percentile", "efficiency"):
+            self.assertIn(name, register_commands.UI_ONLY_COMMANDS)
+        self.assertEqual(len(register_commands.UI_ONLY_COMMANDS), 91)
+        self.assertEqual(len(set(register_commands.UI_ONLY_COMMANDS)), 91)
 
 
 class SecurityTest(unittest.TestCase):
@@ -319,8 +320,9 @@ class SetProfileTest(unittest.TestCase):
 class LeaderboardCommandTest(unittest.TestCase):
     def test_registered(self):
         import register_commands
-        names = [c["name"] for c in register_commands.COMMANDS]
-        self.assertIn("leaderboard", names)
+        self.assertIn("leaderboard", register_commands.UI_ONLY_COMMANDS)
+        self.assertNotIn("leaderboard",
+                         [c["name"] for c in register_commands.COMMANDS])
 
 
 class QuizScoresTest(unittest.TestCase):
@@ -448,13 +450,14 @@ class FailedJobsRetryTest(unittest.TestCase):
         self.assertIn("再試行ボタン", gated["embeds"][0]["description"])
 
     def test_pro_genre_option_registered(self):
+        # /pro is UI-only now (stats modal); genre choices stay defined
+        # for the modal normalization / analyze drill select.
         import register_commands
-        pro = next(c for c in register_commands.COMMANDS
-                   if c["name"] == "pro")
-        genre = next(o for o in pro["options"] if o["name"] == "genre")
-        self.assertEqual([c["value"] for c in genre["choices"]],
-                         ["skate", "handling", "skate_handling",
-                          "shooting", "passing"])
+        self.assertIn("pro", register_commands.UI_ONLY_COMMANDS)
+        self.assertEqual(
+            [c["value"] for c in register_commands.GENRE_CHOICES
+             if c["value"] != "auto"],
+            ["skate", "handling", "skate_handling", "shooting", "passing"])
 
 
 class RenderLayoutTest(unittest.TestCase):
@@ -964,11 +967,25 @@ class ProSelectionUxTest(unittest.TestCase):
                       post_panels.PANELS["form_inbox"]["embeds"][0]
                       ["description"])
         # other channels get their own guidance
-        self.assertIn("/iq", post_panels.PANELS["match_iq"]["embeds"][0]
+        self.assertIn("プロ解説", post_panels.PANELS["match_iq"]["embeds"][0]
                       ["description"])
-        self.assertIn("/mystats",
+        self.assertIn("セレクト",
                       post_panels.PANELS["growth_log"]["embeds"][0]
                       ["description"])
+        # growth_log: one select per record category, <=25 options
+        rows = post_panels.PANELS["growth_log"]["components"]
+        self.assertEqual(len(rows), 5)
+        for row in rows:
+            sel = row["components"][0]
+            self.assertEqual(sel["type"], 3)
+            self.assertTrue(sel["custom_id"].startswith("stats:run:"))
+            self.assertLessEqual(len(sel["options"]), 25)
+        # match_iq / admin panels are button entry points
+        for kind in ("match_iq", "admin"):
+            ids = [c["custom_id"]
+                   for row in post_panels.PANELS[kind]["components"]
+                   for c in row["components"]]
+            self.assertTrue(ids, kind)
         self.assertIn("/admin", post_panels.PANELS["admin"]["embeds"][0]
                       ["description"])
         self.assertIs(post_panels.PANEL, post_panels.PANELS["form_inbox"])
@@ -1015,10 +1032,10 @@ class ProSelectionUxTest(unittest.TestCase):
             types = [o["type"] for o in cmd.get("options", [])]
             if 1 in types:
                 self.assertTrue(all(t == 1 for t in types), cmd["name"])
-        # grade/records/improve are registered as independent commands.
-        top = [c["name"] for c in register_commands.COMMANDS]
+        # grade/records/improve live in the UI menu, once each.
         for name in ("grade", "records", "improve"):
-            self.assertEqual(top.count(name), 1, name)
+            self.assertEqual(
+                register_commands.UI_ONLY_COMMANDS.count(name), 1, name)
 
 
 class DownloadCapTest(unittest.TestCase):
@@ -1414,9 +1431,10 @@ class CommandConsistencyTest(unittest.TestCase):
     def test_new_commands_registered(self):
         import register_commands
         names = [c["name"] for c in register_commands.COMMANDS]
-        for n in ("goal", "drill", "streak", "report", "checklist", "badge", "today"):
-            self.assertIn(n, names)
-        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(names, ["analyze", "help", "admin"])
+        for n in ("goal", "drill", "streak", "report", "checklist",
+                  "badge", "today"):
+            self.assertIn(n, register_commands.UI_ONLY_COMMANDS)
 
 
 class HistorySanitizeTest(unittest.TestCase):
@@ -1439,13 +1457,20 @@ class HistorySanitizeTest(unittest.TestCase):
 
 class CommandSurfaceConsistencyTest(unittest.TestCase):
     def test_next_consistency_in_help_panels_readme(self):
+        # next/consistency are UI-menu items now: they must appear in
+        # the Worker menu, the Python menu and the README category list.
+        # post_panels builds its selects from UI_MENU, so check that
+        # wiring instead of literal names.
         from pathlib import Path
         root=Path(__file__).resolve().parents[2]
-        for rel in ("worker/index.js","bot/post_panels.py","bot/README.md",
+        for rel in ("worker/index.js","bot/README.md",
                     "bot/register_commands.py"):
             text=(root/rel).read_text(encoding="utf-8")
             self.assertIn("next",text,rel)
             self.assertIn("consistency",text,rel)
+        panels=(root/"bot/post_panels.py").read_text(encoding="utf-8")
+        self.assertIn("UI_MENU",panels)
+        self.assertIn("stats:run:",panels)
 
 
 class DtwBandTest(unittest.TestCase):
@@ -2208,3 +2233,56 @@ class ColabProTierTest(unittest.TestCase):
             "cid", "sec", "code", "http://127.0.0.1:9/",
             post=lambda *a, **k: Resp())
         self.assertEqual(out["refresh_token"], "rt")
+
+
+class ButtonFirstUiTest(unittest.TestCase):
+    # Fixed list of the pre-2026-12-27 registered commands (94).
+    OLD_COMMANDS = [
+        "analyze", "iq", "pb", "leaderboard", "pro", "admin", "help",
+        "mystats", "quiz", "compare", "find", "goal", "drill", "streak",
+        "report", "checklist", "badge", "today", "next", "consistency",
+        "forecast", "axis", "plan", "warmup", "season", "milestone",
+        "calendar", "export", "sessions", "peak", "volume", "recovery",
+        "distribution", "weekday", "balance", "momentum", "hour", "grade",
+        "records", "improve", "focus", "tags", "recent", "synergy", "gap",
+        "range", "plateau", "firstlast", "variety", "percentile",
+        "efficiency", "heatmap", "volatility", "bestday", "axisgap",
+        "depth", "weekend", "ceiling", "peakwindow", "rhythm", "weaktrend",
+        "drought", "sessionbest", "techgap", "quality", "coverage",
+        "metrics", "genremix", "promix", "shooting", "handmix", "tagrate",
+        "prouse", "detecttrend", "archive", "strongtrend", "techtrend",
+        "conftrend", "topclips", "floortrend", "lowclips", "genretrend",
+        "recentbest", "tagperf", "handperf", "mirrorperf", "voltrend",
+        "consisttrend", "comeback", "outlier", "dormant", "climb", "voice",
+        "match",
+    ]
+
+    def test_three_registered_and_91_in_ui(self):
+        import register_commands
+        self.assertEqual(
+            [c["name"] for c in register_commands.COMMANDS],
+            ["analyze", "help", "admin"])
+        reachable = (set(register_commands.UI_ONLY_COMMANDS)
+                     | {"analyze", "help", "admin"})
+        self.assertEqual(reachable, set(self.OLD_COMMANDS))
+        self.assertEqual(len(self.OLD_COMMANDS), 94)
+        for key, (label, items) in register_commands.UI_MENU.items():
+            self.assertLessEqual(len(items), 25, key)
+
+    def test_worker_menu_matches_python_menu(self):
+        import re
+        import register_commands
+        from pathlib import Path
+        worker = (Path(__file__).resolve().parents[2] /
+                  "worker" / "index.js").read_text(encoding="utf-8")
+        block = worker.split("const STATS_CATEGORIES = {")[1] \
+                      .split("\n};")[0]
+        worker_names = re.findall(r'\["([a-z]+)",', block)
+        menu_names = [n for _, items in register_commands.UI_MENU.values()
+                      for n, _ in items]
+        self.assertEqual(worker_names, menu_names)
+        # iq/match modal buttons + analyze modal exist in the Worker
+        for token in ('"panel:iq"', '"panel:match"', '"modal:iq"',
+                      '"modal:match"', '"modal:analyze"',
+                      '"panel:analyze"', '"panel:records"'):
+            self.assertIn(token, worker)
