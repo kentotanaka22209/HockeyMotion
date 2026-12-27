@@ -462,11 +462,11 @@
    "technique": "stickhandling",
    "overall": 99,
    "axes": {
-    "stance": 97,
-    "rom_power": 100,
-    "vision": 100,
-    "tempo_release": 100,
-    "stability": 97
+    "stance": 97.0,
+    "rom_power": 100.0,
+    "vision": 100.0,
+    "tempo_release": 100.0,
+    "stability": 97.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -497,6 +497,52 @@
     "pro_template": "",
     "pro_video_url": "https://cdn.discordapp.com/ephemeral-attachments/1586753830392045729/1586753912084496464/video_616138559728648363-ZO2CfncY.mov?ex=6b32733d&is=6b3121bd&hm=b93ce735d0e92cecb522c929063ee50866c70295fb57b7b5523480b0fccc0cd0&",
     "pro_filename": "video_616138559728648363-ZO2CfncY.mov",
+    "tier": "standard"
+   },
+   "tags": []
+  },
+  {
+   "id": "8c3e83849dbd",
+   "genre": "auto",
+   "ts": "2026-12-27T15:21:26+00:00",
+   "technique": "forward_stride",
+   "overall": 85,
+   "axes": {
+    "stance": 81,
+    "rom_power": 89,
+    "vision": 93,
+    "tempo_release": 91,
+    "stability": 72
+   },
+   "summary": {
+    "look_up_ratio": 0.933,
+    "avg_knee_angle": 148.6,
+    "dribble_hz": 3.03,
+    "weight_transfer_vel": 4.05,
+    "quick_release_ms": 1333.3
+   },
+   "shooting": null,
+   "tier": "standard",
+   "pro_mode": "custom",
+   "pro_id": "custom_pro",
+   "pro_label": "自前プロ",
+   "reliability": "中",
+   "detection_rate": 0.874,
+   "message_url": "https://discord.com/channels/1585884257161711710/1586765967374159893/1586765973200048311",
+   "user_id": "963912153482543164",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1586765384927678696/1586765694358266016/IMG_0665.mov?ex=6b327e36&is=6b312cb6&hm=00322f5442a5f6791bf9b2ff3b385135d5c99ee4c360927a70e9e0bc555422ac&",
+    "filename": "IMG_0665.mov",
+    "drill": "auto",
+    "focus": "center",
+    "start": "",
+    "end": "",
+    "mirror": false,
+    "hand": "",
+    "pro_mode": "custom",
+    "pro_template": "",
+    "pro_video_url": "https://cdn.discordapp.com/ephemeral-attachments/1586765384927678696/1586765695226745022/ScreenRecording_12-21-2026_23-37-56_1.mov?ex=6b327e36&is=6b312cb6&hm=13990b1cc39711692c924ebba2b3027d4b384d8e394fc5e158a0863592363f8c&",
+    "pro_filename": "ScreenRecording_12-21-2026_23-37-56_1.mov",
     "tier": "standard"
    },
    "tags": []
