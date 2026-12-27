@@ -416,11 +416,11 @@
    "technique": "stickhandling",
    "overall": 94,
    "axes": {
-    "stance": 71,
-    "rom_power": 100,
-    "vision": 100,
-    "tempo_release": 100,
-    "stability": 97
+    "stance": 71.0,
+    "rom_power": 100.0,
+    "vision": 100.0,
+    "tempo_release": 100.0,
+    "stability": 97.0
    },
    "summary": {
     "look_up_ratio": 1.0,
@@ -452,6 +452,52 @@
     "pro_video_url": "",
     "pro_filename": "pro.mp4",
     "tier": "pro"
+   },
+   "tags": []
+  },
+  {
+   "id": "68241f557167",
+   "genre": "auto",
+   "ts": "2026-12-27T14:34:42+00:00",
+   "technique": "stickhandling",
+   "overall": 99,
+   "axes": {
+    "stance": 97,
+    "rom_power": 100,
+    "vision": 100,
+    "tempo_release": 100,
+    "stability": 97
+   },
+   "summary": {
+    "look_up_ratio": 1.0,
+    "avg_knee_angle": 135.0,
+    "dribble_hz": 3.88,
+    "weight_transfer_vel": 1.824,
+    "quick_release_ms": 1333.3
+   },
+   "shooting": null,
+   "tier": "standard",
+   "pro_mode": "custom",
+   "pro_id": "custom_pro",
+   "pro_label": "自前プロ",
+   "reliability": "高",
+   "detection_rate": 1.0,
+   "message_url": "https://discord.com/channels/1585884257161711710/1586754204779679797/1586754209301143702",
+   "user_id": "963912153482543164",
+   "source": {
+    "video_url": "https://cdn.discordapp.com/ephemeral-attachments/1586753830392045729/1586753910763167835/IMG_0720.mov?ex=6b32733c&is=6b3121bc&hm=0b03d6aa3875535ceef8cfa34230a72344eefc8b3a95379a6f076c5ecd336bf0&",
+    "filename": "IMG_0720.mov",
+    "drill": "auto",
+    "focus": "center",
+    "start": "",
+    "end": "",
+    "mirror": false,
+    "hand": "",
+    "pro_mode": "custom",
+    "pro_template": "",
+    "pro_video_url": "https://cdn.discordapp.com/ephemeral-attachments/1586753830392045729/1586753912084496464/video_616138559728648363-ZO2CfncY.mov?ex=6b32733d&is=6b3121bd&hm=b93ce735d0e92cecb522c929063ee50866c70295fb57b7b5523480b0fccc0cd0&",
+    "pro_filename": "video_616138559728648363-ZO2CfncY.mov",
+    "tier": "standard"
    },
    "tags": []
   }
