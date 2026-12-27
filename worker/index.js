@@ -52,6 +52,114 @@ const GENRE_TECHNIQUES = { skate: ["forward_stride", "crossover"],
   shooting: ["wrist_shot", "slap_shot"], passing: ["sweep_pass"] };
 const KNOWN_COMMANDS = new Set(["analyze", "iq", "match"]);
 const INSTANT_COMMANDS = new Set(["pb", "pro", "help", "mystats", "quiz", "leaderboard", "compare", "find", "voice", "goal", "drill", "streak", "report", "checklist", "badge", "today", "next", "consistency", "forecast", "axis", "plan", "warmup", "season", "milestone", "calendar", "export", "sessions", "peak", "volume", "recovery", "distribution", "weekday", "balance", "momentum", "hour", "focus", "grade", "records", "improve", "tags", "recent", "climb", "dormant", "synergy", "gap", "outlier", "range", "comeback", "plateau", "firstlast", "variety", "percentile", "efficiency", "heatmap", "volatility", "bestday", "axisgap", "depth", "weekend", "ceiling", "peakwindow", "rhythm", "weaktrend", "drought", "sessionbest", "techgap", "quality", "coverage", "metrics", "genremix", "promix", "shooting", "handmix", "tagrate", "prouse", "detecttrend", "archive", "strongtrend", "techtrend", "conftrend", "topclips", "floortrend", "lowclips", "genretrend", "recentbest", "tagperf", "handperf", "mirrorperf", "voltrend", "consisttrend"]);
+// Button/select/modal UI menu: the 91 former slash commands that are
+// no longer registered (only /analyze, /help, /admin remain).
+// Mirrors bot/register_commands.py UI_MENU (tests cross-check);
+// iq/match are panel buttons, the rest live in these categories.
+const STATS_CATEGORIES = {
+  basic: { label: "📊 基本", items: [
+    ["mystats", "自分の成績・推移"],
+    ["pb", "自己ベストTOP5"],
+    ["leaderboard", "全員のベストTOP5"],
+    ["compare", "直近2本を比較"],
+    ["find", "過去解析を検索"],
+    ["goal", "目標までの差"],
+    ["drill", "今日の練習メニュー"],
+    ["streak", "継続・連続日数"],
+    ["report", "7/28日レポート"],
+    ["today", "今日やること"],
+    ["next", "次に撮る1本"],
+    ["badge", "実績バッジ"],
+    ["recent", "直近10本"],
+    ["topclips", "高得点クリップTOP5"],
+    ["lowclips", "低得点クリップTOP5"],
+    ["quiz", "戦術IQクイズ"],
+  ] },
+  trend: { label: "📈 推移", items: [
+    ["forecast", "スコア予測"],
+    ["consistency", "スコア安定度"],
+    ["improve", "改善率"],
+    ["firstlast", "初回→直近の伸び"],
+    ["climb", "ベスト更新履歴"],
+    ["plateau", "停滞判定"],
+    ["momentum", "直近の勢い"],
+    ["volatility", "振れ幅と床"],
+    ["ceiling", "天井と普段の差"],
+    ["peakwindow", "ピーク期"],
+    ["weaktrend", "弱点軸の推移"],
+    ["strongtrend", "強み軸の推移"],
+    ["techtrend", "種目別の推移"],
+    ["genretrend", "ジャンル別の推移"],
+    ["floortrend", "床の推移"],
+    ["conftrend", "信頼度の推移"],
+    ["detecttrend", "検出率の推移"],
+    ["voltrend", "撮影ペースの推移"],
+    ["consisttrend", "ばらつきの推移"],
+    ["recentbest", "直近ベスト"],
+    ["sessionbest", "日別ベストの推移"],
+  ] },
+  axis: { label: "🎯 弱点・軸", items: [
+    ["axis", "5軸プロフィール"],
+    ["focus", "弱点軸の頻度"],
+    ["axisgap", "軸ギャップ推移"],
+    ["coverage", "軸カバー率"],
+    ["records", "軸別自己記録"],
+    ["grade", "グレード分布"],
+    ["synergy", "軸の連動"],
+    ["quality", "撮影品質"],
+    ["metrics", "生指標の推移"],
+    ["shooting", "シュート指標"],
+    ["checklist", "撮影チェックリスト"],
+    ["warmup", "撮影前ウォームアップ"],
+    ["plan", "7日間練習プラン"],
+    ["pro", "プロお手本リスト"],
+  ] },
+  mix: { label: "⚖️ 比較・内訳", items: [
+    ["balance", "種目バランス"],
+    ["variety", "種目の多様性"],
+    ["percentile", "自分の位置・百分位"],
+    ["efficiency", "伸びの効率"],
+    ["techgap", "種目間ギャップ"],
+    ["genremix", "ジャンル配分"],
+    ["promix", "比較対象の配分"],
+    ["handmix", "利き手・反転内訳"],
+    ["tagrate", "タグ付け率"],
+    ["prouse", "比較したプロ内訳"],
+    ["archive", "アーカイブ完全度"],
+    ["tags", "タグ別集計"],
+    ["tagperf", "タグ有無の点差"],
+    ["handperf", "利き手別の点差"],
+    ["mirrorperf", "反転有無の点差"],
+    ["distribution", "スコア分布"],
+    ["range", "種目別スコア範囲"],
+  ] },
+  habit: { label: "🗓️ 習慣・その他", items: [
+    ["season", "月別サマリー"],
+    ["milestone", "次のマイルストーン"],
+    ["calendar", "28日活動カレンダー"],
+    ["export", "直近30本CSV"],
+    ["sessions", "日別セッション"],
+    ["peak", "ピーク記録"],
+    ["volume", "練習量"],
+    ["recovery", "休み方の目安"],
+    ["weekday", "曜日別"],
+    ["hour", "時間帯別"],
+    ["heatmap", "撮影ヒートマップ"],
+    ["depth", "セッション位置別"],
+    ["weekend", "平日vs週末"],
+    ["rhythm", "撮影リズム"],
+    ["drought", "ベスト更新からの日数"],
+    ["gap", "撮影間隔"],
+    ["outlier", "外れ値クリップ"],
+    ["comeback", "ブランク明け"],
+    ["dormant", "撮っていない種目"],
+    ["bestday", "ベストデー"],
+    ["voice", "音声メモガイド"],
+  ] },
+};
+const STATS_ARG_COMMANDS = new Set(["pb", "leaderboard", "compare",
+  "find", "goal", "drill", "consistency", "forecast", "checklist",
+  "warmup", "pro"]);
 const HISTORY_PATH = "bot/data/history.json";
 const COLOR_BLUE = 0x38bdf8, COLOR_GREEN = 0x34d399, COLOR_AMBER = 0xf59e0b;
 const TECH_LABELS = Object.assign(Object.create(null), { forward_stride: "フォワードストライド", crossover: "クロスオーバー",
@@ -199,7 +307,7 @@ async function dispatchWorkflow(env, interaction, overrides = {}) {
     await editOriginal(interaction, {
       content: "❌ 解析ジョブの起動に失敗しました（通信エラー）。" +
         "少し待って再試行してください。" });
-    return;
+    return false;
   }
   if (!resp.ok) {
     // Tell the user in the deferred message instead of hanging forever.
@@ -215,7 +323,9 @@ async function dispatchWorkflow(env, interaction, overrides = {}) {
         }),
       },
     ).catch(() => {});
+    return false;
   }
+  return true;
 }
 
 async function fetchHistory(env) {
@@ -390,6 +500,34 @@ function resolveDrill(env, interaction, now = Date.now()) {
   return { drill: "", source: "auto" };
 }
 
+
+// Analyze option preferences from the ⚙️ options selects (same 15-min
+// best-effort cache idea as genre): tier / pro_mode / pro_template /
+// hand / focus chosen once apply to the next modal /analyze submissions.
+const prefCache = new Map(); // userId -> {values:{}, expires}
+function setPreference(uid, key, value, now = Date.now()) {
+  const cur = prefCache.get(uid);
+  const values = cur && cur.expires > now ? cur.values : {};
+  values[key] = value;
+  prefCache.set(uid, { values, expires: now + GENRE_CACHE_MS });
+  if (prefCache.size > 1000)
+    for (const [k, v] of prefCache) if (v.expires <= now) prefCache.delete(k);
+}
+function getPreferences(uid, now = Date.now()) {
+  const cur = prefCache.get(uid);
+  return cur && cur.expires > now ? cur.values : {};
+}
+// Fill omitted /analyze options from the preference cache (explicit
+// options always win). Mutates interaction.data.options in place.
+function applyPreferences(interaction) {
+  if (interaction.data?.name !== "analyze") return;
+  const prefs = getPreferences(userId(interaction));
+  const opts = interaction.data.options ??= [];
+  const have = new Set(opts.map(o => o.name));
+  for (const key of ["tier", "pro_mode", "pro_template", "hand", "focus"])
+    if (prefs[key] && !have.has(key)) opts.push({ name: key, value: prefs[key] });
+}
+
 // Channel roles: each command belongs somewhere, so channels mean
 // something. form-inbox / home are reception panels only (button to
 // create a private channel); /analyze runs only in a private channel
@@ -562,7 +700,7 @@ async function checkChannelGate(env, interaction) {
       "🔒 解析は**自分専用チャンネル**の中で行います" +
       "（ここで実行すると結果でチャンネルが埋まってしまいます）。\n\n" +
       "下のボタンでプライベートチャンネルを作って、" +
-      "その中で `/analyze` に動画を添付してください。" +
+      "その中で「🎥 動画を解析する」ボタンを押してください。" +
       "必須は動画だけで、他は全部任意です。",
       { components: [actionRow(
           button("panel:private", "🔒 プライベート解析チャンネルを作る"))] });
@@ -573,8 +711,8 @@ async function checkChannelGate(env, interaction) {
   const privateHint = allowed.includes("private")
     ? "、または🔒プライベート解析チャンネル" : "";
   return ephemeral(
-    `📍 \`/${name}\` はこのチャンネルでは使えません。` +
-    `${targets}${privateHint} で実行してください。`);
+    `📍 この機能はこのチャンネルでは使えません。` +
+    `${targets}${privateHint} のパネルからどうぞ。`);
 }
 
 // Per-user /analyze cooldown (best effort: in-memory, per isolate).
@@ -692,13 +830,13 @@ function checkAnalyzeGate(env, interaction) {
   if (interaction.data?.name === "analyze") {
     const pro = resolveProSelection(opts, proVideo);
     if (pro.mode === "custom" && !proVideo) {
-      return ephemeral("❌ 比べる相手「自分の動画と比べる」には pro_video に" +
-        "お手本動画を添付してください。" +
-        "（自動で選ぶ場合は pro_mode=auto）");
+      return ephemeral("❌ 比べる相手「自分の動画と比べる」には、" +
+        "解析フォームの「比較対象の動画（任意）」にお手本動画を" +
+        "添付してください。（自動で選ぶ場合は⚙️オプションで自動に戻す）");
     }
     if (pro.mode === "template" && !pro.template) {
-      return ephemeral("❌ 比べる相手「お手本リストから選ぶ」には " +
-        "pro_template でお手本を選んでください。（一覧は `/pro`）");
+      return ephemeral("❌ 比べる相手「お手本リストから選ぶ」には、" +
+        "⚙️解析オプションでお手本テンプレートも選んでください。");
     }
     if (proVideo) {
       if (proVideo.content_type &&
@@ -3036,7 +3174,7 @@ function handleChecklist(env, interaction) {
   const { opts } = parseOptions(interaction);
   const genre = SHOOT_CHECKLISTS[opts.genre] ? opts.genre : "auto";
   const lines = SHOOT_CHECKLISTS[genre].map((c,i)=>`${i+1}. ${c}`);
-  lines.push("", "撮れたら専用チャンネルで `/analyze`（必須は動画だけ）。");
+  lines.push("", "撮れたら専用チャンネルで「🎥 動画を解析する」ボタン（必須は動画だけ）。");
   return embedReply(`📷 撮影チェック（${GENRE_LABELS[genre] ?? genre}）`, lines.join("\n"), COLOR_GREEN, true);
 }
 
@@ -3094,53 +3232,36 @@ async function handlePro(env, interaction, ephemeralFlag = false) {
 function handleHelp() {
   return jsonResponse({ type: RESPONSE_MESSAGE, data: {
     flags: EPHEMERAL,
-    embeds: [{ title: "🏒 HockeyMotion 使い方（はじめての人向け）",
+    embeds: [{ title: "🏒 HockeyMotion 使い方（ボタンだけでOK）",
       color: COLOR_BLUE,
       description: [
         "**動画を解析する手順は3ステップだけ**",
         "① **🔒 自分専用チャンネルを作る**\n" +
         "下のボタンを押すだけ。結果は自分にしか見えません。",
-        "② **その中で `/analyze` と打って、動画を添付する**\n" +
-        "`video` に自分の動画（15秒くらいまで）を入れたら送信。" +
-        "**必須は動画だけ**で、他の項目は全部任意です。",
+        "② **その中で「🎥 動画を解析する」ボタンを押して動画を選ぶ**\n" +
+        "**必須は動画だけ**で、他は全部任意です。" +
+        "ジャンル・解析版（通常版／上位版 Colab GPU）・比べる相手・" +
+        "利き手は「⚙️ 解析オプション」で先に選べます" +
+        "（上位版は精密な代わりに数分〜10分ほどかかり、" +
+        "スコアは通常版と直接比較できない場合があります）。",
         "③ **数分待つ**\n" +
         "骨格動画・100点スコア・プロとの比較動画・" +
         "「今週直す1点」がスレッドに届きます。",
         "⚠️ 🎯-form-inbox と 📌-はじめに は受付専用です。" +
-        "そこで `/analyze` しても解析は始まらず、" +
-        "専用チャンネル作りの案内が出ます（結果で埋まらないため）。",
-        "**任意項目（慣れてからでOK）**\n" +
-        "・`drill`: 動きの種類（スケート/シュート等）。" +
-        "省略で自動判定。専用チャンネル内のセレクトで選んでもOK\n" +
-        "・`pro_mode`: 比べる相手（自動／テンプレート／自前プロ動画）。省略で自動\n" +
-        "・`tier`: 解析の版。省略で通常版（速い）。" +
-        "「上位版 Colab GPU」は骨格検出が精密な代わりに" +
-        "数分〜10分ほどかかり、スコアは通常版と直接比較できない" +
-        "場合があります\n" +
-        "・`hand`: 利き手（省略で右利き）／`focus`: 画面で自分がいる位置\n" +
-        "・`start`・`end`: 動画の何秒目から何秒目まで解析するか",
-        "**他のコマンド**\n" +
-        "📈記録: `/mystats` 自分の成績・`/pb` 自己ベスト・" +
-        "`/leaderboard` 全員のベスト（📈-growth-log）\n" +
-        "🧠学ぶ: `/pro` プロお手本・`/quiz` 戦術クイズ（どこでも可）、" +
-        "`/iq` プロ試合解説・`/match` 自分の試合分析（🧠-match-iq）、`/find` 過去解析検索・`/goal` 目標までの差・\`/drill\` 今日のメニュー・`/streak` 継続記録・`/today` 今日やること・`/next` 次に撮る1本・`/consistency` 安定度・`/forecast` 予測・`/axis` 5軸・`/plan` 週間プラン・`/season` 月別・`/milestone` 次の目標・`/calendar` 28日カレンダー・`/export` CSV出力・`/sessions` 日別セッション・`/peak` ピーク・`/volume` 練習量・`/recovery` 休み方・`/distribution` スコア分布・`/weekday` 曜日別・`/balance` 種目バランス・`/momentum` 勢い・`/hour` 時間帯別・`/focus` 弱点集中度・`/grade` グレード・`/records` 軸別記録・`/improve` 改善率・`/tags` タグ集計・`/recent` 直近10本・`/climb` ベスト更新履歴・`/dormant` ブランク種目・`/synergy` 軸の連動・`/gap` 撮影間隔・`/outlier` 外れ値・`/comeback` ブランク明け・`/range` スコア範囲・`/plateau` 停滞判定・`/firstlast` 初回→直近・`/variety` 種目の多様性・`/percentile` 自分の位置・`/efficiency` 伸びの効率・`/heatmap` 撮影ヒートマップ・`/volatility` 振れ幅・`/bestday` ベストデー・`/axisgap` 軸ギャップ・`/depth` セッション位置・`/weekend` 平日vs週末・`/ceiling` 天井と普段・`/peakwindow` ピーク期・`/rhythm` 撮影リズム・`/weaktrend` 弱点軸の推移・`/drought` ベスト更新からの日数・`/sessionbest` 日別ベスト・`/techgap` 種目間ギャップ・`/quality` 撮影品質・`/coverage` 軸カバー率・`/metrics` 生指標・`/genremix` ジャンル配分・`/promix` 比較対象の配分・`/shooting` シュート指標・`/handmix` 利き手内訳・`/tagrate` タグ付け率・`/prouse` 比較したプロ・`/detecttrend` 検出率の推移・`/archive` アーカイブ完全度・`/strongtrend` 強み軸の推移・`/techtrend` 種目別の推移・`/conftrend` 信頼度の推移・`/topclips` トップクリップ・`/floortrend` 床の推移・`/lowclips` 低得点クリップ・`/genretrend` ジャンル別の推移・`/recentbest` 直近ベスト・`/tagperf` タグ有無の点差・`/handperf` 利き手別の点差・`/mirrorperf` 反転有無の点差・`/voltrend` 撮影ペースの推移・`/consisttrend` ばらつきの推移・`/warmup` 撮影前準備・`/badge` 実績・`/voice` 音声メモ案内",
+        "解析は専用チャンネルの中で行います（結果で埋まらないため）。",
+        "**他の機能もボタンから**\n" +
+        "📊 記録を見る — 成績・自己ベスト・推移・弱点など全カテゴリ\n" +
+        "🧠 IQ・クイズ — プロ解説・試合分析・戦術クイズ\n" +
+        "🎬 プロお手本 — お手本動画リスト\n" +
+        "📈-growth-log のセレクトからも記録を直接選べます。",
+        "ボタンが使えない時は `/analyze`（動画添付）でも解析できます。",
       ].join("\n\n") }],
     components: [
-      { type: 1, components: [{
-        type: 3, custom_id: "help:category",
-        placeholder: "知りたいカテゴリを選ぶ",
-        options: [
-          { label: "🎯 動画解析のやり方", value: "analyze" },
-          { label: "📈 記録・自己ベスト", value: "records" },
-          { label: "🧠 IQ・クイズ・試合分析", value: "iq" },
-          { label: "🌐 共有・プライバシー", value: "share" },
-          { label: "🎙️ 音声メモの残し方", value: "voice" },
-        ] }] },
+      actionRow(button("panel:private", "🔒 プライベート解析を作る")),
       actionRow(
-      button("panel:private", "🔒 プライベート解析を作る"),
-      button("help:pro", "🎬 プロ一覧", 2),
-      button("help:pb", "🏆 自己ベスト", 2),
-      button("help:quiz", "🧠 クイズ", 2))],
+        button("panel:records", "📊 記録を見る", 2),
+        button("panel:iq-menu", "🧠 IQ・クイズ", 2),
+        button("help:pro", "🎬 プロお手本", 2))],
   }});
 }
 
@@ -3188,8 +3309,8 @@ async function handleMystats(env, interaction) {
     return mystatsReply(
       "まだあなたの解析記録がありません。\n\n" +
       "🌱 **はじめての3ステップ**\n" +
-      "① `/help` のボタンで🔒自分専用チャンネルを作る\n" +
-      "② その中で `/analyze` に動画を添付（必須は動画だけ）\n" +
+      "① 📌-はじめに のボタンで🔒自分専用チャンネルを作る\n" +
+      "② その中で「🎥 動画を解析する」ボタンを押して動画を選ぶ\n" +
       "③ 結果の「今週直す1点」を意識してもう1本撮る" +
       (quizLine ? `\n\n${quizLine}` : "") + `\n\n${settingLine}`,
       COLOR_AMBER, optedOut);
@@ -3326,7 +3447,7 @@ async function answerQuiz(env, interaction, ctx) {
   const idx = Number(idxRaw);
   let q = null;
   try { q = (await fetchQuiz(env)).find(x => x.id === qid) ?? null; } catch { /* below */ }
-  if (!q) return ephemeral("問題が見つかりませんでした。`/quiz` で新しい問題をどうぞ。");
+  if (!q) return ephemeral("問題が見つかりませんでした。「🧠 次の問題」ボタンでどうぞ。");
   const correct = idx === q.answer;
   logEvent("quiz_answered", { user_id: userId(interaction), quiz_id: qid, correct });
   if (ctx?.waitUntil) ctx.waitUntil(dispatchQuizScore(env, interaction, qid, correct));
@@ -3434,16 +3555,19 @@ async function createPrivateChannel(env, interaction) {
       "**動画を解析する手順**\n" +
       "① 下のセレクトでジャンルを選ぶ（任意。わからなければ" +
       "「自動判定」か、選ばなくてもOK）\n" +
-      "② `/analyze` と打って、`video` に自分の動画を添付して送信" +
+      "② 「🎥 動画を解析する」ボタンを押して、自分の動画を選ぶ" +
       "（**必須は動画だけ**、他は全部任意）\n" +
       "③ 数分待つと、骨格動画・スコア・プロ比較・" +
       "「今週直す1点」がスレッドに届きます\n\n" +
-      "慣れたら `pro_mode` で比べる相手（自動／テンプレート／" +
-      "自前プロ動画）も選べます。推移は `/mystats`、" +
-      "使い方は `/help`。\n" +
+      "解析版（通常／上位Colab GPU）・比べる相手・利き手は" +
+      "「⚙️ 解析オプション」で選べます。記録は📈-growth-log の" +
+      "セレクトか、📌-はじめに の「📊 記録を見る」から。\n" +
       "終わったら下のボタンでこのチャンネルを削除できます。",
     components: [genreSelect(),
-      actionRow(button("private:delete", "🗑️ このチャンネルを削除", 4))],
+      actionRow(
+        button("panel:analyze", "🎥 動画を解析する", 3),
+        button("panel:options", "⚙️ 解析オプション", 2),
+        button("private:delete", "🗑️ このチャンネルを削除", 4))],
   });
   return { content: `🔒 プライベートチャンネルを作りました: <#${channel.id}>` };
 }
@@ -3606,9 +3730,9 @@ async function dispatchMirror(env, interaction) {
 // "custom". custom cannot take an attachment here (modals have no file
 // input), so it guides to /analyze with pro_mode=custom + pro_video.
 const CUSTOM_PRO_GUIDE =
-  "🎬 自前プロと比較するには、`/analyze` で自分の動画（video）と" +
-  "お手本動画（pro_video）を両方添付し、pro_mode に「自分の動画と比べる」を" +
-  "選んでください。ジャンルは専用チャンネル内のセレクトで選んでおけば省略できます。";
+  "🎬 自前プロと比較するには、専用チャンネルの「⚙️ 解析オプション」で" +
+  "比べる相手を「自分の動画と比べる」にしてから「🎥 動画を解析する」を押し、" +
+  "自分の動画と比較対象の動画の両方を選んでください。";
 async function dispatchProChange(env, interaction) {
   const entryId = String(interaction.data.custom_id).split(":")[2];
   const value = interaction.data?.values?.[0] ?? "auto";
@@ -3748,12 +3872,35 @@ function modal(customId, title, fields) {
   }});
 }
 function modalValues(interaction) {
+  // Handles both legacy action-row text inputs and Label (type 18)
+  // wrappers around text/select/file components.
   const out = {};
-  for (const row of interaction.data?.components ?? [])
-    for (const c of row.components ?? []) {
-      if (typeof c?.custom_id !== "string" || UNSAFE_KEYS.has(c.custom_id)) continue;
-      out[c.custom_id] = c.value ?? "";
-    }
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (typeof node.custom_id === "string" &&
+        !UNSAFE_KEYS.has(node.custom_id) &&
+        (node.value !== undefined || node.values !== undefined))
+      out[node.custom_id] = node.value ?? node.values ?? "";
+    for (const c of node.components ?? []) walk(c);
+    if (node.component) walk(node.component);
+  };
+  for (const row of interaction.data?.components ?? []) walk(row);
+  return out;
+}
+// File Upload (type 19) values are attachment ids; the attachments
+// themselves arrive in data.resolved.attachments (same as slash
+// attachment options), so parseOptions resolves them unchanged.
+function modalFileIds(interaction) {
+  const out = {};
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.type === 19 && typeof node.custom_id === "string" &&
+        !UNSAFE_KEYS.has(node.custom_id))
+      out[node.custom_id] = Array.isArray(node.values) ? node.values : [];
+    for (const c of node.components ?? []) walk(c);
+    if (node.component) walk(node.component);
+  };
+  for (const row of interaction.data?.components ?? []) walk(row);
   return out;
 }
 const MANIFEST_PATH = "shared/pro_library/manifest.json";
@@ -3810,6 +3957,284 @@ async function dispatchAdmin(env, interaction, action) {
   return { content: `🛠️ プロ動画の${label}を実行中です（数十秒かかります）…` };
 }
 
+// ---- Button/select/modal UI (former slash commands) ----
+// custom_id scheme:
+//   panel:records | panel:stats:<category> | stats:run:<category>
+//   stats:modal:<command>            (arg input for a record view)
+//   panel:iq-menu | panel:iq | panel:match | modal:iq | modal:match
+//   panel:analyze | panel:options | panel:tier|promode|protemplate|
+//     hand|focus (option selects) | modal:analyze
+// Record handlers keep their (env, interaction) shape; runInstant
+// synthesizes a command interaction so every old handler is reused
+// unchanged, including channel routing and ephemeral replies.
+const INSTANT_HANDLERS = { pb: handlePb, pro: handlePro, help: handleHelp,
+  mystats: handleMystats, quiz: handleQuiz,
+  leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind,
+  voice: handleVoice, goal: handleGoal, drill: handleDrill,
+  streak: handleStreak, report: handleReport, checklist: handleChecklist,
+  badge: handleBadge, today: handleToday, next: handleNext,
+  consistency: handleConsistency, forecast: handleForecast, axis: handleAxis,
+  plan: handlePlan, warmup: handleWarmup, season: handleSeason,
+  milestone: handleMilestone, calendar: handleCalendar, export: handleExport,
+  sessions: handleSessions, peak: handlePeak, volume: handleVolume,
+  recovery: handleRecovery, distribution: handleDistribution,
+  balance: handleBalance, weekday: handleWeekday, focus: handleFocus,
+  hour: handleHour, momentum: handleMomentum, grade: handleGrade,
+  records: handleRecords, improve: handleImprove, tags: handleTags,
+  recent: handleRecent, synergy: handleSynergy, dormant: handleDormant,
+  climb: handleClimb, gap: handleGap, outlier: handleOutlier,
+  comeback: handleComeback, range: handleRange, plateau: handlePlateau,
+  firstlast: handleFirstlast, variety: handleVariety,
+  percentile: handlePercentile, efficiency: handleEfficiency,
+  axisgap: handleAxisgap, bestday: handleBestday, volatility: handleVolatility,
+  heatmap: handleHeatmap, depth: handleDepth, weekend: handleWeekend,
+  ceiling: handleCeiling, peakwindow: handlePeakwindow, rhythm: handleRhythm,
+  weaktrend: handleWeaktrend, drought: handleDrought,
+  sessionbest: handleSessionbest, techgap: handleTechgap, quality: handleQuality,
+  coverage: handleCoverage, metrics: handleMetrics, genremix: handleGenremix,
+  promix: handlePromix, shooting: handleShooting, handmix: handleHandmix,
+  tagrate: handleTagrate, prouse: handleProuse, detecttrend: handleDetecttrend,
+  archive: handleArchive, strongtrend: handleStrongtrend,
+  techtrend: handleTechtrend, conftrend: handleConftrend,
+  topclips: handleTopclips, floortrend: handleFloortrend,
+  lowclips: handleLowclips, genretrend: handleGenretrend,
+  recentbest: handleRecentbest, tagperf: handleTagperf,
+  handperf: handleHandperf, mirrorperf: handleMirrorperf,
+  voltrend: handleVoltrend, consisttrend: handleConsisttrend };
+
+function syntheticCommand(interaction, name, opts = {}, resolved) {
+  return { ...interaction,
+    data: { name,
+      options: Object.entries(opts)
+        .filter(([, v]) => v !== undefined && v !== null && v !== "")
+        .map(([n, v]) => ({ name: n, value: v })),
+      ...(resolved ? { resolved } : {}) } };
+}
+
+async function runInstant(env, interaction, ctx, name, opts = {}) {
+  const handler = INSTANT_HANDLERS[name];
+  if (!handler) return ephemeral("未対応の項目です。");
+  const synthetic = syntheticCommand(interaction, name, opts);
+  const channelGate = await checkChannelGate(env, synthetic);
+  if (channelGate) return channelGate;
+  logEvent("instant_ui", { command: name, user_id: userId(interaction) });
+  return deferredWork(ctx, interaction, async () => {
+    const resp = await handler(env, synthetic);
+    const payload = await resp.json();
+    return payload.data ?? { content: "結果を取得できませんでした。" };
+  });
+}
+
+function statsSelectRow(category) {
+  const cat = STATS_CATEGORIES[category];
+  return { type: 1, components: [{
+    type: 3, custom_id: `stats:run:${category}`,
+    placeholder: `${cat.label} から選ぶ`,
+    options: cat.items.map(([value, label]) => ({ label, value })) }] };
+}
+function recordsMenu() {
+  return jsonResponse({ type: RESPONSE_MESSAGE, data: {
+    flags: EPHEMERAL, allowed_mentions: NO_MENTIONS,
+    content: "📊 **記録を見る**\nカテゴリを選ぶと、見たい項目の" +
+      "セレクトが出ます（表示は自分だけ）。" +
+      "📈-growth-log のパネルからも直接選べます。",
+    components: [actionRow(...Object.entries(STATS_CATEGORIES)
+      .map(([key, cat]) => button(`panel:stats:${key}`, cat.label, 2)))],
+  }});
+}
+function iqMenu() {
+  return jsonResponse({ type: RESPONSE_MESSAGE, data: {
+    flags: EPHEMERAL, allowed_mentions: NO_MENTIONS,
+    content: "🧠 **IQ・クイズ**\n" +
+      "プロ解説と試合分析は🧠-match-iq（または専用チャンネル）で" +
+      "実行できます。クイズとお手本はどこでもOK。",
+    components: [actionRow(
+      button("panel:iq", "🧠 プロ解説（IQ）"),
+      button("panel:match", "🏒 試合分析"),
+      button("help:quiz", "❓ クイズ", 2),
+      button("help:pro", "🎬 プロお手本", 2))],
+  }});
+}
+
+// Modal with Label (type 18) wrappers: Discord's current modal layout,
+// required for File Upload (type 19) and select components in modals.
+function labeledModal(customId, title, fields) {
+  return jsonResponse({ type: RESPONSE_MODAL, data: {
+    custom_id: customId, title,
+    components: fields.map(f => ({
+      type: 18, label: f.label,
+      ...(f.description ? { description: f.description } : {}),
+      component: f.component })),
+  }});
+}
+const textField = (id, placeholder, required = false) =>
+  ({ type: 4, custom_id: id, style: 1, required, placeholder });
+const fileField = (id, required = true) =>
+  ({ type: 19, custom_id: id, min_values: required ? 1 : 0, max_values: 1 });
+
+function analyzeModal() {
+  return labeledModal("modal:analyze", "🎥 動画を解析する", [
+    { label: "自分の動画（必須・15秒くらいまで）",
+      component: fileField("video") },
+    { label: "比較対象の動画（任意・自前プロと比較する時だけ）",
+      component: fileField("pro_video", false) },
+    { label: "タグ（任意・例: 試合前,膝）",
+      component: textField("tags", "あとで記録検索に使えます") },
+    { label: "開始秒（任意）", component: textField("start", "例: 2") },
+    { label: "終了秒（任意）", component: textField("end", "例: 12") },
+  ]);
+}
+function iqModal() {
+  return labeledModal("modal:iq", "🧠 プロ解説（IQ）", [
+    { label: "YouTube動画のURL（必須）",
+      component: textField("youtube_url", "https://www.youtube.com/watch?v=…", true) },
+    { label: "開始秒（任意）", component: textField("start", "例: 30") },
+    { label: "終了秒（任意）", component: textField("end", "例: 90") },
+  ]);
+}
+function matchModal() {
+  return labeledModal("modal:match", "🏒 試合分析", [
+    { label: "自分の試合クリップ（必須・60秒以内推奨）",
+      component: fileField("video") },
+  ]);
+}
+
+// Arg input for record views that used to take slash options. Blank =
+// the old default (latest technique / auto / PB+5 etc).
+const STATS_MODAL_FIELDS = {
+  pb: [["drill", "種目（空欄=全種目）"]],
+  leaderboard: [["drill", "種目（空欄=全種目）"]],
+  compare: [["drill", "種目（空欄=最新の種目）"]],
+  drill: [["drill", "種目（空欄=直近の記録から）"]],
+  consistency: [["drill", "種目（空欄=最新の種目）"]],
+  find: [["query", "タグ/種目名/日付(2026-12)等（空欄=最新）"],
+         ["min_score", "この点数以上だけ（空欄=全部）"]],
+  goal: [["target", "目標点（空欄=自己ベスト+5）"],
+         ["drill", "種目（空欄=最新の種目）"]],
+  forecast: [["target", "目標点（空欄=自己ベスト+5）"],
+             ["drill", "種目（空欄=最新の種目）"]],
+  checklist: [["genre", "ジャンル（空欄=共通）"]],
+  warmup: [["genre", "ジャンル（空欄=共通）"]],
+  pro: [["genre", "ジャンル（空欄=全部）"],
+        ["drill", "種目（空欄=全部）"]],
+};
+const DRILL_HINT = "ストライド/クロス/ハンドリング/リスト/スラップ/パス";
+const GENRE_HINT = "スケート/ハンドリング/スケート+ハンドリング/シュート/パス";
+function statsArgModal(name) {
+  const label = Object.values(STATS_CATEGORIES)
+    .flatMap(c => c.items).find(([n]) => n === name)?.[1] ?? name;
+  return labeledModal(`stats:modal:${name}`, label,
+    STATS_MODAL_FIELDS[name].map(([id, fieldLabel]) => ({
+      label: fieldLabel,
+      component: textField(id,
+        id === "drill" ? DRILL_HINT : id === "genre" ? GENRE_HINT : ""),
+    })));
+}
+// Accept technique/genre values or their Japanese labels from modals.
+function normalizeDrill(v) {
+  const t = String(v ?? "").trim();
+  if (!t) return "";
+  if (TECH_LABELS[t]) return t;
+  const byLabel = Object.entries(TECH_LABELS).find(([, l]) => l === t)?.[0];
+  if (byLabel) return byLabel;
+  const alias = { "ストライド": "forward_stride", "クロス": "crossover",
+    "ハンドリング": "stickhandling", "リスト": "wrist_shot",
+    "リストショット": "wrist_shot", "スラップ": "slap_shot",
+    "スラップショット": "slap_shot", "パス": "sweep_pass" };
+  return alias[t] ?? "__invalid__";
+}
+function normalizeGenre(v) {
+  const t = String(v ?? "").trim();
+  if (!t) return "";
+  if (GENRE_LABELS[t]) return t;
+  return Object.entries(GENRE_LABELS).find(([, l]) => l === t)?.[0]
+    ?? "__invalid__";
+}
+function statsModalOpts(name, values) {
+  const opts = {};
+  for (const [id] of STATS_MODAL_FIELDS[name] ?? []) {
+    const raw = String(values[id] ?? "").trim();
+    if (!raw) continue;
+    if (id === "drill") opts.drill = normalizeDrill(raw);
+    else if (id === "genre") opts.genre = normalizeGenre(raw);
+    else if (id === "target" || id === "min_score") {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) return null;
+      opts[id] = n;
+    } else opts[id] = raw.slice(0, 80);
+  }
+  if (opts.drill === "__invalid__" || opts.genre === "__invalid__")
+    return null;
+  return opts;
+}
+
+// ⚙️ analyze options: five selects, remembered 15 min (prefCache).
+function optionsMenu() {
+  const sel = (id, placeholder, options) => ({ type: 1, components: [{
+    type: 3, custom_id: id, placeholder,
+    options: options.map(([value, label]) => ({ label, value })) }] });
+  return jsonResponse({ type: RESPONSE_MESSAGE, data: {
+    flags: EPHEMERAL, allowed_mentions: NO_MENTIONS,
+    content: "⚙️ **解析オプション**（選んだ内容は15分間覚えます）\n" +
+      "ジャンルは専用チャンネルのセレクト、" +
+      "それ以外はここで選んでから「🎥 動画を解析する」を押してください。",
+    components: [
+      sel("panel:tier", "解析版（省略=通常版）", [
+        ["standard", "通常版（速い・おすすめ）"],
+        ["pro", "上位版 Colab GPU（精密・数分〜10分）"]]),
+      sel("panel:promode", "比べる相手（省略=自動）", [
+        ["auto", "自動で選ぶ（おすすめ）"],
+        ["template", "お手本リストから選ぶ"],
+        ["custom", "自分の動画と比べる"]]),
+      sel("panel:protemplate", "お手本テンプレート（リスト選択時）", [
+        ["pro_stride_side", "フォワードストライド"],
+        ["pro_crossover_front", "クロスオーバー"],
+        ["pro_handling_front", "スティックハンドリング"],
+        ["pro_wrist_shot_side", "リストショット"],
+        ["pro_slap_shot_front", "スラップショット"],
+        ["pro_sweep_pass_front", "スイープパス"]]),
+      sel("panel:hand", "利き手（省略=右利き）", [
+        ["right", "右利き"], ["left", "左利き"]]),
+      sel("panel:focus", "画面で自分がいる位置（複数人映る時）", [
+        ["left", "左"], ["center", "中央"], ["right", "右"]]),
+    ],
+  }});
+}
+const PREF_SELECTS = {
+  "panel:tier": ["tier", { standard: "通常版", pro: "上位版 Colab GPU" }],
+  "panel:promode": ["pro_mode", { auto: "自動で選ぶ",
+    template: "お手本リストから選ぶ", custom: "自分の動画と比べる" }],
+  "panel:protemplate": ["pro_template", {}],
+  "panel:hand": ["hand", { right: "右利き", left: "左利き" }],
+  "panel:focus": ["focus", { left: "左", center: "中央", right: "右" }],
+};
+
+// Shared dispatch path for /analyze, /iq, /match and their modals:
+// maintenance -> channel routing -> input gate -> quota -> dispatch.
+async function dispatchCommand(env, interaction, ctx,
+                               { ephemeralAck = false } = {}) {
+  applyPreferences(interaction);
+  const gate = checkMaintenance(env, interaction) ??
+    await checkChannelGate(env, interaction) ??
+    checkAnalyzeGate(env, interaction) ??
+    checkDailyQuota(env, interaction);
+  if (gate) return gate;
+  const resolved = interaction.data.name === "analyze"
+    ? resolveDrill(env, interaction) : { drill: "", source: "n/a" };
+  if (resolved.source !== "auto" && resolved.source !== "n/a")
+    logEvent("drill_resolved", { source: resolved.source,
+      drill: resolved.drill, user_id: userId(interaction) });
+  ctx.waitUntil((async () => {
+    const ok = await dispatchWorkflow(env, interaction,
+      { drill: resolved.drill });
+    if (ok && ephemeralAck)
+      await editOriginal(interaction, { content:
+        "🎥 解析を開始しました。数分待つと結果がスレッドに届きます。" });
+  })());
+  return jsonResponse({ type: RESPONSE_DEFERRED,
+    ...(ephemeralAck ? { data: { flags: EPHEMERAL } } : {}) });
+}
+
 function handleComponent(env, interaction, ctx) {
   ctxRef.current = ctx;
   const id = String(interaction.data?.custom_id ?? "");
@@ -3822,25 +4247,84 @@ function handleComponent(env, interaction, ctx) {
       return ephemeral(
         `✅ ジャンル「${GENRE_LABELS[genre] ?? genre}」を覚えました（15分間）。\n` +
         (inPrivate
-          ? "あとはこのチャンネルで `/analyze` に動画を添付するだけです" +
+          ? "あとは「🎥 動画を解析する」ボタンを押して動画を選ぶだけです" +
             "（必須は動画だけ）。"
           : "解析は自分専用チャンネルの中で行います。" +
-            "下のボタンで作って、その中で `/analyze` に動画を" +
-            "添付してください（必須は動画だけ）。"),
-        inPrivate ? {} : { components: [actionRow(
-          button("panel:private", "🔒 プライベート解析チャンネルを作る"))] });
+            "下のボタンで作って、その中で「🎥 動画を解析する」を" +
+            "押してください（必須は動画だけ）。"),
+        { components: [actionRow(inPrivate
+          ? button("panel:analyze", "🎥 動画を解析する", 3)
+          : button("panel:private", "🔒 プライベート解析チャンネルを作る"))] });
     })();
   }
   if (id === "help:category") {
     const cat = interaction.data?.values?.[0] ?? "analyze";
     const texts = {
-      analyze: "🎯 **動画解析**\n①🔒専用チャンネルを作る ②その中で `/analyze` に動画添付（必須は動画だけ） ③数分待つ。\nジャンル・比べる相手・利き手は任意。15秒程度・全身が大きく映る動画が精度◎。",
-      records: "📈 **記録**\n`/mystats` 自分の推移と成長グラフ、`/pb` 自己ベストTOP5（自分だけ表示）、`/leaderboard` 全員ベスト（掲載OFF可）、`/compare` 直近2本の差分、`/goal` 目標までの差と到達目安、\`/drill\` 弱点軸メニュー、`/streak` 14日継続カレンダー、`/report` 7/28日レポート、`/today` 今日やること、`/next` 次に撮る1本、`/consistency` スコア安定度、`/forecast` スコア予測、`/axis` 5軸プロフィール、`/plan` 週間プラン、`/season` 月別サマリー、`/milestone` 次のマイルストーン、`/calendar` 28日活動カレンダー、`/export` 直近30本CSV、`/sessions` 日別セッション、`/peak` ピーク記録、`/volume` 練習量、`/recovery` 休み方の目安、`/distribution` スコア分布、`/weekday` 曜日別、`/balance` 種目バランス、`/momentum` 勢い、`/hour` 時間帯別、`/focus` 弱点集中度、`/grade` グレード分布、`/records` 軸別自己記録、`/improve` 改善率、`/tags` タグ集計、`/recent` 直近10本、`/climb` ベスト更新履歴、`/dormant` ブランク種目、`/synergy` 軸の連動、`/gap` 撮影間隔、`/outlier` 外れ値、`/warmup` ウォームアップ、`/badge` 実績バッジ、`/checklist` 撮影チェック（📈-growth-log）。",
-      iq: "🧠 **IQ・試合**\n`/quiz` 戦術4択（どこでも可）、`/iq` YouTubeプロ試合の解説、`/match` 自分の試合クリップ分析（🧠-match-iqか専用チャンネル）。",
+      analyze: "🎯 **動画解析**\n①🔒専用チャンネルを作る ②その中で「🎥 動画を解析する」ボタンで動画を選ぶ（必須は動画だけ） ③数分待つ。\nジャンル・解析版・比べる相手は⚙️オプションで任意。15秒程度・全身が大きく映る動画が精度◎。",
+      records: "📈 **記録**\n📌-はじめに の「📊 記録を見る」か、📈-growth-log のカテゴリ別セレクトから選ぶだけ（表示は自分だけ）。成績・自己ベスト・推移・弱点・習慣まで全カテゴリあります。",
+      iq: "🧠 **IQ・試合**\n🧠-match-iq のボタンから、プロ解説（YouTube URL入力）・試合分析（動画選択）・戦術クイズ。",
       voice: VOICE_GUIDE,
       share: "🌐 **共有**\n解析結果は専用チャンネル内だけ。結果下のボタンでDM送信・全体共有（確認ステップあり、実体コピーなので専用チャンネルを消しても残ります）。",
     };
     return ephemeral(texts[cat] ?? texts.analyze);
+  }
+  if (id === "panel:records") return recordsMenu();
+  if (id === "panel:iq-menu") return iqMenu();
+  if (id.startsWith("panel:stats:")) {
+    const category = id.slice("panel:stats:".length);
+    if (!STATS_CATEGORIES[category]) return ephemeral("未対応のカテゴリです。");
+    return jsonResponse({ type: RESPONSE_MESSAGE, data: {
+      flags: EPHEMERAL, allowed_mentions: NO_MENTIONS,
+      content: `${STATS_CATEGORIES[category].label} — 見たい項目を選んでください` +
+        "（表示は自分だけ）。",
+      components: [statsSelectRow(category)] } });
+  }
+  if (id.startsWith("stats:run:")) {
+    const category = id.slice("stats:run:".length);
+    const name = interaction.data?.values?.[0] ?? "";
+    const valid = STATS_CATEGORIES[category]?.items
+      .some(([n]) => n === name);
+    if (!valid) return ephemeral("未対応の項目です。");
+    if (STATS_ARG_COMMANDS.has(name)) return statsArgModal(name);
+    return runInstant(env, interaction, ctx, name);
+  }
+  if (id === "panel:options") return optionsMenu();
+  if (PREF_SELECTS[id]) {
+    const [key, labels] = PREF_SELECTS[id];
+    const value = interaction.data?.values?.[0] ?? "";
+    setPreference(userId(interaction), key, value);
+    return ephemeral(
+      `✅ ${labels[value] ?? value} を覚えました（15分間）。` +
+      "「🎥 動画を解析する」を押すと反映されます。",
+      { components: [actionRow(
+        button("panel:analyze", "🎥 動画を解析する", 3))] });
+  }
+  if (id === "panel:analyze") {
+    return (async () => {
+      const kind = await lookupChannelKind(env, interaction.channel_id);
+      if (!isAdmin(env, interaction) &&
+          kind !== "private" && kind !== "thread")
+        return ephemeral(
+          "🔒 解析は**自分専用チャンネル**の中で行います。" +
+          "下のボタンで作って、その中で「🎥 動画を解析する」を押してください。",
+          { components: [actionRow(
+            button("panel:private", "🔒 プライベート解析チャンネルを作る"))] });
+      return checkMaintenance(env, interaction) ?? analyzeModal();
+    })();
+  }
+  if (id === "panel:iq" || id === "panel:match") {
+    return (async () => {
+      const kind = await lookupChannelKind(env, interaction.channel_id);
+      if (!isAdmin(env, interaction) &&
+          !["match_iq", "private", "thread"].includes(kind)) {
+        const ids = channelIds(env);
+        return ephemeral(
+          `📍 この機能は <#${ids.match_iq}>（🧠-match-iq）か` +
+          "🔒プライベート解析チャンネルで使えます。");
+      }
+      return checkMaintenance(env, interaction) ??
+        (id === "panel:iq" ? iqModal() : matchModal());
+    })();
   }
   if (id === "help:pro") return handlePro(env, interaction, true);
   if (id === "help:pb") return handlePb(env, interaction, true);
@@ -3994,6 +4478,45 @@ function handleComponent(env, interaction, ctx) {
 
 function handleModal(env, interaction, ctx) {
   const id = String(interaction.data?.custom_id ?? "");
+  const values = modalValues(interaction);
+  const files = modalFileIds(interaction);
+  const num = (v) => {
+    const t = String(v ?? "").trim();
+    return t === "" ? undefined : Number(t);
+  };
+  if (id === "modal:analyze" || id === "modal:match") {
+    const name = id === "modal:analyze" ? "analyze" : "match";
+    if (!files.video?.[0])
+      return ephemeral("❌ 動画が選ばれていません。" +
+        "もう一度「🎥 動画を解析する」から選ぶか、" +
+        "`/analyze` で動画を添付してください。");
+    const opts = { video: files.video[0] };
+    if (name === "analyze") {
+      if (files.pro_video?.[0]) opts.pro_video = files.pro_video[0];
+      if (String(values.tags ?? "").trim())
+        opts.tags = String(values.tags).trim().slice(0, 120);
+      opts.start = num(values.start);
+      opts.end = num(values.end);
+    }
+    const synthetic = syntheticCommand(interaction, name, opts,
+      interaction.data?.resolved);
+    return dispatchCommand(env, synthetic, ctx, { ephemeralAck: true });
+  }
+  if (id === "modal:iq") {
+    const synthetic = syntheticCommand(interaction, "iq", {
+      youtube_url: String(values.youtube_url ?? "").trim(),
+      start: num(values.start), end: num(values.end) });
+    return dispatchCommand(env, synthetic, ctx, { ephemeralAck: true });
+  }
+  if (id.startsWith("stats:modal:")) {
+    const name = id.slice("stats:modal:".length);
+    if (!STATS_ARG_COMMANDS.has(name)) return ephemeral("未対応のフォームです。");
+    const opts = statsModalOpts(name, values);
+    if (opts === null)
+      return ephemeral("❌ 入力を確認してください（種目・ジャンルは" +
+        "選択肢の名前、点数は数字で。空欄は既定値になります）。");
+    return runInstant(env, interaction, ctx, name, opts);
+  }
   if (!isAdmin(env, interaction)) return ephemeral("管理者だけが使えます。");
   const action = { "admin:add:modal": "add", "admin:edit:modal": "edit",
                    "admin:delete:modal": "delete" }[id];
@@ -4036,10 +4559,7 @@ export default {
       if (channelGate) return channelGate;
       logEvent("instant_command", { command: interaction.data.name,
         user_id: userId(interaction) });
-      const handler = { pb: handlePb, pro: handlePro, help: handleHelp,
-               mystats: handleMystats, quiz: handleQuiz,
-               leaderboard: handleLeaderboard, compare: handleCompare, find: handleFind, voice: handleVoice, goal: handleGoal, drill: handleDrill, streak: handleStreak, report: handleReport, checklist: handleChecklist, badge: handleBadge, today: handleToday, next: handleNext, consistency: handleConsistency, forecast: handleForecast, axis: handleAxis, plan: handlePlan, warmup: handleWarmup, season: handleSeason, milestone: handleMilestone, calendar: handleCalendar, export: handleExport, sessions: handleSessions, peak: handlePeak, volume: handleVolume, recovery: handleRecovery, distribution: handleDistribution, balance: handleBalance, weekday: handleWeekday, focus: handleFocus, hour: handleHour, momentum: handleMomentum, grade: handleGrade, records: handleRecords, improve: handleImprove, tags: handleTags, recent: handleRecent, synergy: handleSynergy, dormant: handleDormant, climb: handleClimb, gap: handleGap, outlier: handleOutlier, comeback: handleComeback, range: handleRange, plateau: handlePlateau, firstlast: handleFirstlast, variety: handleVariety, percentile: handlePercentile, efficiency: handleEfficiency, axisgap: handleAxisgap, bestday: handleBestday, volatility: handleVolatility, heatmap: handleHeatmap, depth: handleDepth, weekend: handleWeekend, ceiling: handleCeiling, peakwindow: handlePeakwindow, rhythm: handleRhythm, weaktrend: handleWeaktrend, drought: handleDrought, sessionbest: handleSessionbest, techgap: handleTechgap, quality: handleQuality, coverage: handleCoverage, metrics: handleMetrics, genremix: handleGenremix, promix: handlePromix, shooting: handleShooting, handmix: handleHandmix, tagrate: handleTagrate, prouse: handleProuse, detecttrend: handleDetecttrend, archive: handleArchive, strongtrend: handleStrongtrend, techtrend: handleTechtrend, conftrend: handleConftrend, topclips: handleTopclips, floortrend: handleFloortrend, lowclips: handleLowclips, genretrend: handleGenretrend, recentbest: handleRecentbest, tagperf: handleTagperf, handperf: handleHandperf, mirrorperf: handleMirrorperf, voltrend: handleVoltrend, consisttrend: handleConsisttrend,
-             }[interaction.data.name];
+      const handler = INSTANT_HANDLERS[interaction.data.name];
       // GitHub-backed handlers can exceed Discord's 3s ack window:
       // defer ephemerally, then edit the original with the result.
       return deferredWork(ctx, interaction, async () => {
@@ -4064,24 +4584,7 @@ export default {
     }
     if (interaction.type === INTERACTION_COMMAND &&
         KNOWN_COMMANDS.has(interaction.data?.name)) {
-      {
-        const gate = checkMaintenance(env, interaction) ??
-          await checkChannelGate(env, interaction) ??
-          checkAnalyzeGate(env, interaction) ??
-          checkDailyQuota(env, interaction);
-        if (gate) return gate;
-      }
-      // Panel genre selection / channel default fill in an omitted
-      // drill; explicit drill always wins.
-      const resolved = interaction.data.name === "analyze"
-        ? resolveDrill(env, interaction) : { drill: "", source: "n/a" };
-      if (resolved.source !== "auto" && resolved.source !== "n/a")
-        logEvent("drill_resolved", { source: resolved.source,
-          drill: resolved.drill, user_id: userId(interaction) });
-      // Ack within Discord's 3s window; analysis runs on GitHub Actions.
-      ctx.waitUntil(dispatchWorkflow(env, interaction,
-        { drill: resolved.drill }));
-      return jsonResponse({ type: RESPONSE_DEFERRED });
+      return dispatchCommand(env, interaction, ctx);
     }
     return jsonResponse({
       type: 4,
@@ -4100,4 +4603,9 @@ export const __test = { handleComponent, handleModal, checkResultOwner, checkTim
   isDiscordCdnUrl, isYoutubeUrl, checkDailyQuota, checkAnalyzeGate,
   parseOptions, modalValues, resolveProSelection, resolveTier, resolveDrill, setGenrePreference,
   genreCache, checkChannelGate, channelKind, lookupChannelKind,
-  dispatchReanalyze, dispatchProChange, CUSTOM_PRO_GUIDE };
+  dispatchReanalyze, dispatchProChange, CUSTOM_PRO_GUIDE,
+  STATS_CATEGORIES, STATS_ARG_COMMANDS, INSTANT_HANDLERS, runInstant,
+  recordsMenu, iqMenu, optionsMenu, analyzeModal, iqModal, matchModal,
+  statsArgModal, statsModalOpts, normalizeDrill, normalizeGenre,
+  modalFileIds, syntheticCommand, dispatchCommand, setPreference,
+  getPreferences, applyPreferences, prefCache };
