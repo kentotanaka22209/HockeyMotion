@@ -15,13 +15,19 @@ by worker/index.js) grants the VERIFIED_ROLE_ID role, which channel
 permission overwrites use to reveal the rest of the server. The Bot
 needs the Manage Roles permission and a role above the verified role.
 
-Channel layout: form-inbox and home are reception only -- the panel
-there is just the "create a private channel" button, with no genre
-select, so nobody runs /analyze in the shared channel and spams it
-with results. The genre select lives inside the private channel
-(worker/index.js createPrivateChannel). Buttons are handled by
-worker/index.js (needs Worker Secret DISCORD_TOKEN and var
-PRIVATE_CATEGORY_ID).
+Button-first UI: only /analyze, /help, /admin are registered slash
+commands. Everything else is reached from these panels (buttons,
+category selects, modals) and handled by worker/index.js, which
+reuses the same handlers the old 91 commands used.
+
+Channel layout: form-inbox is reception only (private-channel button
+only, anti-spam). home adds record/IQ/pro entry buttons (ephemeral
+replies). The private channel welcome (worker createPrivateChannel)
+has the genre select, an options button and the 🎥 analyze button
+(modal file upload). growth_log carries one select per record
+category (5 rows = Discord's component-row cap). No new channel is
+needed. Buttons need Worker Secret DISCORD_TOKEN and var
+PRIVATE_CATEGORY_ID.
 """
 from __future__ import annotations
 
@@ -30,6 +36,8 @@ import os
 import sys
 
 import requests
+
+from register_commands import UI_MENU
 
 API = "https://discord.com/api/v10"
 COLOR = 0x38BDF8
@@ -41,11 +49,51 @@ def _button(custom_id: str, label: str, style: int = 1) -> dict:
 
 
 def _panel(title: str, description: str, components=None) -> dict:
+    """components: flat button list (one row) or list of rows.
+
+    A row is either a list of components or a ready action-row dict
+    (selects). Discord allows at most 5 action rows per message."""
     panel = {"embeds": [{"title": title, "description": description,
                          "color": COLOR}]}
     if components:
-        panel["components"] = [{"type": 1, "components": components}]
+        rows = []
+        for item in components:
+            if isinstance(item, dict) and item.get("type") == 1:
+                rows.append(item)
+            elif isinstance(item, list):
+                rows.append({"type": 1, "components": item})
+            else:
+                rows.append({"type": 1, "components": [item]})
+        # Flat button list arrives as single-button rows; merge the
+        # leading run of button-only rows back into one row.
+        merged = []
+        for row in rows:
+            if (merged and len(row["components"]) == 1
+                    and row["components"][0]["type"] == 2
+                    and all(c["type"] == 2
+                            for c in merged[-1]["components"])
+                    and len(merged[-1]["components"]) < 5):
+                merged[-1]["components"].append(row["components"][0])
+            else:
+                merged.append(row)
+        panel["components"] = merged[:5]
     return panel
+
+
+def _select(custom_id: str, placeholder: str, options) -> dict:
+    return {"type": 1, "components": [{
+        "type": 3, "custom_id": custom_id, "placeholder": placeholder,
+        "options": [{"label": label, "value": value}
+                    for value, label in options]}]}
+
+
+def _stats_selects() -> list:
+    """One select per record category (<=25 options each)."""
+    return [
+        _select(f"stats:run:{key}", f"{label} から選ぶ",
+                [(name, text) for name, text in items])
+        for key, (label, items) in UI_MENU.items()
+    ]
 
 
 _PRIVATE_BUTTON = _button("panel:private",
@@ -56,94 +104,82 @@ PANELS = {
         "📌 はじめに — HockeyMotion の使い方",
         "ホッケーの動画を解析して、骨格動画・100点スコア・"
         "プロとの比較・「今週直す1点」を返すBotです。\n\n"
-        "**手順は3ステップだけ**\n"
+        "**手順は3ステップだけ（コマンド入力は不要）**\n"
         "① 下のボタンで🔒自分専用チャンネルを作る"
         "（結果は自分にしか見えません）\n"
-        "② その中で `/analyze` と打って、動画を添付する"
-        "（**必須は動画だけ**、他は全部任意）\n"
+        "② その中で「🎥 動画を解析する」ボタンを押して動画を選ぶ"
+        "（**必須は動画だけ**）\n"
         "③ 数分待つと結果がスレッドに届きます\n\n"
-        "解析の版は `tier` で選べます。省略で通常版（速い）、"
-        "「上位版 Colab GPU」は骨格検出が精密な代わりに"
-        "数分〜10分ほどかかり、スコアは通常版と直接比較できない"
-        "場合があります。\n\n"
+        "記録・IQ・お手本も下のボタンからどうぞ"
+        "（表示は自分だけに見えます）。\n"
         "ここ（📌-はじめに）と🎯-form-inbox は受付専用です。"
         "解析は専用チャンネルの中で行うので、"
-        "共有チャンネルが結果で埋まることはありません。\n"
-        "詳しくは `/help`、成績は `/mystats`、"
-        "お手本は `/pro`、クイズは `/quiz`。",
-        [_PRIVATE_BUTTON,
-         _button("help:quiz", "🧠 クイズ", 2)]),
+        "共有チャンネルが結果で埋まることはありません。",
+        [[_PRIVATE_BUTTON],
+         [_button("panel:records", "📊 記録を見る", 2),
+          _button("panel:iq-menu", "🧠 IQ・クイズ", 2),
+          _button("help:pro", "🎬 プロお手本", 2)]]),
     "form_inbox": _panel(
         "🎯 解析受付 — まず自分専用チャンネルを作ろう",
         "ここは受付専用チャンネルです。"
-        "ここで `/analyze` を実行しても解析は始まりません"
+        "解析は自分専用チャンネルの中で行います"
         "（結果でチャンネルが埋まらないため）。\n\n"
         "**手順は3ステップだけ**\n"
         "① 下のボタンで🔒自分専用チャンネルを作る\n"
-        "② その中でジャンルを選んで（任意）、"
-        "`/analyze` に動画を添付する（**必須は動画だけ**）\n"
+        "② その中で「🎥 動画を解析する」ボタンを押して動画を選ぶ"
+        "（**必須は動画だけ**、ジャンル・解析版・比較対象は任意）\n"
         "③ 数分待つと、骨格動画・スコア・プロ比較・"
         "「今週直す1点」が届きます\n\n"
-        "`tier` で解析の版も選べます。省略で通常版（速い）、"
-        "「上位版 Colab GPU」は精密な代わりに時間がかかります"
-        "（数分〜10分）。\n\n"
         "結果は「📩 DMに送る」「🌐 全体に共有」ボタンで"
-        "送ることもできます。使い方は `/help`。",
+        "送ることもできます。",
         [_PRIVATE_BUTTON]),
     "match_iq": _panel(
         "🧠 IQ・試合 — プロ解説と試合分析",
-        "試合の判断力を鍛えるチャンネルです。\n\n"
-        "・`/iq` — プロの試合動画（YouTube URL）を貼ると、"
-        "注目ポイントと次の練習で試す意識を解説します\n"
-        "・`/match` — 自分の試合クリップ（60秒以内推奨）を"
-        "添付すると、戦術・判断を分析します\n"
-        "・`/quiz` — 戦術IQクイズ（4択・解説付き、どこでも可）\n\n"
+        "試合の判断力を鍛えるチャンネルです。ボタンでどうぞ。\n\n"
+        "・「🧠 プロ解説」— プロの試合動画（YouTube URL）を"
+        "入力すると、注目ポイントと次の練習で試す意識を解説します\n"
+        "・「🏒 試合分析」— 自分の試合クリップ（60秒以内推奨）を"
+        "選ぶと、戦術・判断を分析します\n"
+        "・「❓ クイズ」— 戦術IQクイズ（4択・解説付き）\n\n"
         "フォーム解析は🎯-form-inbox のボタンから"
-        "自分専用チャンネルを作って、その中で `/analyze`。",
-        [_button("help:quiz", "🧠 クイズに挑戦", 2),
-         _button("help:pro", "🎬 プロお手本", 2)]),
+        "自分専用チャンネルを作って、その中で「🎥 動画を解析する」。",
+        [[_button("panel:iq", "🧠 プロ解説（IQ）"),
+          _button("panel:match", "🏒 試合分析"),
+          _button("help:quiz", "❓ クイズ", 2),
+          _button("help:pro", "🎬 プロお手本", 2)]]),
     "growth_log": _panel(
         "📈 記録・共有 — 成績とランキング",
-        "上達の記録を見るチャンネルです"
-        "（表示は自分だけに見えるものが中心です）。\n\n"
-        "・`/mystats` — 自分の解析数・種目別ベスト・直近の推移"
-        "（ランキング掲載ON/OFF、記録の全削除もここから）\n"
-        "・`/pb` — 自分の自己ベストTOP5\n"
-        "・`/leaderboard` — 全員の種目別ベストTOP5\n"
-        "・`/compare` — 同じ種目の直近2本の差分\n"
-        "・`/goal` — 目標までの差と到達目安\n"
-        "・`/drill` — 弱点軸の今日のメニュー\n"
-        "・`/streak` — 14日の継続カレンダー\n"
-        "・`/report` — 直近7/28日のレポート\n"
-        "・`/today` — 今日やること\n"
-        "・`/next` — 次に撮る1本\n"
-        "・`/consistency` — スコア安定度\n"
-        "・`/forecast` — スコア予測・目標到達目安\n"
-        "・`/axis` — 5軸プロフィール\n"
-        "・`/plan` — 7日間の練習プラン\n"
-        "・`/season` — 月別サマリー ／ `/milestone` — 次の目標\n"
-        "・`/calendar` — 28日活動カレンダー ／ `/export` — 直近30本CSV\n"
-        "・`/sessions` — 日別セッション ／ `/peak` — ピーク記録 ／ `/volume` — 練習量 ／ `/recovery` — 休み方の目安 ／ `/distribution` — スコア分布 ／ `/weekday` — 曜日別 ／ `/balance` — 種目バランス ／ `/momentum` — 勢い ／ `/hour` — 時間帯別 ／ `/focus` — 弱点集中度 ／ `/grade` — グレード ／ `/records` — 軸別記録 ／ `/improve` — 改善率 ／ `/tags` — タグ集計 ／ `/recent` — 直近10本 ／ `/climb` — ベスト更新履歴 ／ `/dormant` — ブランク種目 ／ `/synergy` — 軸の連動 ／ `/gap` — 撮影間隔 ／ `/outlier` — 外れ値 ／ `/range` — スコア範囲 ／ `/comeback` — ブランク明け ／ `/plateau` — 停滞判定 ／ `/firstlast` — 初回→直近 ／ `/variety` — 種目の多様性 ／ `/percentile` — 自分の位置 ／ `/efficiency` — 伸びの効率 ／ `/heatmap` — 撮影ヒートマップ ／ `/volatility` — 振れ幅 ／ `/bestday` — ベストデー ／ `/axisgap` — 軸ギャップ ／ `/depth` — セッション位置 ／ `/weekend` — 平日vs週末 ／ `/ceiling` — 天井と普段 ／ `/peakwindow` — ピーク期 ／ `/rhythm` — 撮影リズム ／ `/weaktrend` — 弱点軸の推移 ／ `/drought` — ベスト更新からの日数 ／ `/sessionbest` — 日別ベスト ／ `/techgap` — 種目間ギャップ ／ `/quality` — 撮影品質 ／ `/coverage` — 軸カバー率 ／ `/metrics` — 生指標 ／ `/genremix` — ジャンル配分 ／ `/promix` — 比較対象の配分 ／ `/shooting` — シュート指標 ／ `/handmix` — 利き手内訳 ／ `/tagrate` — タグ付け率 ／ `/prouse` — 比較したプロ ／ `/detecttrend` — 検出率の推移 ／ `/archive` — アーカイブ完全度 ／ `/strongtrend` — 強み軸の推移 ／ `/techtrend` — 種目別の推移 ／ `/conftrend` — 信頼度の推移 ／ `/topclips` — トップクリップ ／ `/floortrend` — 床の推移 ／ `/lowclips` — 低得点クリップ ／ `/genretrend` — ジャンル別の推移 ／ `/recentbest` — 直近ベスト ／ `/tagperf` — タグ有無の点差 ／ `/handperf` — 利き手別の点差 ／ `/mirrorperf` — 反転有無の点差 ／ `/voltrend` — 撮影ペースの推移 ／ `/consisttrend` — ばらつきの推移\n"
-        "・`/warmup` — 撮影前5分ウォームアップ\n"
-        "・`/badge` — 実績バッジ\n"
-        "・`/checklist` — 撮影前チェック（どこでも可）\n\n"
+        "上達の記録を見るチャンネルです。"
+        "下のセレクトから見たいものを選ぶだけ"
+        "（表示は自分だけに見えます）。\n\n"
+        "・📊 基本 — 自分の成績・自己ベスト・目標・今日やること等\n"
+        "・📈 推移 — 伸び・停滞・弱点軸の変化等\n"
+        "・🎯 弱点・軸 — 5軸・撮影品質・練習プラン等\n"
+        "・⚖️ 比較・内訳 — 種目バランス・タグ・点差等\n"
+        "・🗓️ 習慣・その他 — 継続・曜日・CSV出力等\n\n"
         "毎週日曜21時ごろ、週間サマリー（推移グラフ・"
         "自己ベスト更新）がここに投稿されます。\n"
         "🌐-みんなの共有 には、結果画面の「全体に共有」ボタンで"
         "共有された解析が集まります。",
-        [_button("help:pb", "🏆 自己ベスト", 2)]),
+        _stats_selects()),
     "admin": _panel(
         "🛠️ 管理者パネル",
         "管理者専用チャンネルです。\n\n"
-        "・`/admin` — プロお手本動画の一覧／追加／編集／削除、"
-        "利用統計、メンテナンスモードの状態確認\n"
+        "・下のボタン（または `/admin`）— プロお手本動画の"
+        "一覧／追加／編集／削除、利用統計、ヘルスチェック\n"
         "・メンテナンス開始／解除は Cloudflare Worker の変数 "
         "`MAINTENANCE_MESSAGE` で切り替え（設定すると新規解析を"
         "止め、管理者だけ通ります）\n"
         "・☁️-colab-queue は密集した試合映像など、"
         "Colabで精密解析する動画の置き場です。\n\n"
         "通常の解析は🎯-form-inbox から自分専用チャンネルを"
-        "作って、その中で `/analyze`。"),
+        "作って、その中で「🎥 動画を解析する」。",
+        [[_button("admin:list", "🎬 プロ動画一覧"),
+          _button("admin:add", "➕ プロ動画追加", 3),
+          _button("admin:edit", "✏️ プロ動画編集")],
+         [_button("admin:delete", "🗑️ プロ動画削除", 4),
+          _button("admin:stats", "📊 統計"),
+          _button("admin:health", "🩺 ヘルスチェック", 2)]]),
     "verify": _panel(
         "✅ 認証 — まずここで認証しよう",
         "Hockey Lab へようこそ！荒らし防止のため、認証が済むまで"
@@ -153,17 +189,18 @@ PANELS = {
         "・動画の解析は自分専用チャンネルの中で行います"
         "（🎯-form-inbox のボタンから作成）\n"
         "・他の人の結果や記録を荒らす行為は禁止です\n"
-        "・困ったら `/help` で使い方が見られます\n\n"
+        "・困ったら📌-はじめに のボタンからどうぞ\n\n"
         "すでに認証済みの人は、押しても「認証済み」と"
         "表示されるだけなので大丈夫です。",
         [_button("panel:verify", "✅ 認証する", 3)]),
     "pro_forum": _panel(
         "🎬 プロ動画フォーラム — お手本の使い方",
         "プロのお手本動画を種目別に見る場所です。\n\n"
-        "・`/pro` — お手本リスト（ジャンル/種目で絞り込み可）\n"
-        "・解析時に比べる相手は自動/お手本リスト/自前動画から選べます\n"
+        "・下の「🎬 プロお手本を見る」ボタン — お手本リスト\n"
+        "・解析時に比べる相手は自動/お手本リスト/自前動画から選べます"
+        "（専用チャンネルの「⚙️ 解析オプション」）\n"
         "・結果画面の「🎬 比較対象を変更」で後から切替もできます\n"
-        "・良いプロ動画を見つけたら管理者へ。`/admin` から"
+        "・良いプロ動画を見つけたら管理者へ。管理者パネルから"
         "お手本に追加できます（外部URL記録）\n\n"
         "フォーラム投稿のタグは種目名（ストライド/クロス/"
         "ハンドリング/シュート/パス）で揃えると探しやすいです。",

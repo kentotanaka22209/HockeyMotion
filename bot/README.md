@@ -3,102 +3,30 @@
 ホッケー動作解析Bot（複数人利用可、結果はプライベートが既定）。動画を投げると骨格オーバーレイ動画・プロ比較動画・
 スコアカード・改善キュー・数値JSON（.hymotion.json v2）をスレッドに返す。
 
-## コマンド
+## 使い方（ボタン中心・コマンドは3件だけ）
 
-| コマンド | 内容 |
+登録スラッシュコマンドは `/analyze`（ボタンが使えない時の代替経路）・
+`/help`・`/admin` の3件だけ。旧94コマンドの残り91件は全て
+パネルのボタン／セレクト／モーダルから到達でき、応答ロジックは従来通り。
+
+| 入口 | 内容 |
 |---|---|
-| `/analyze video [drill] [pro_mode] [pro_template] [pro_video] [start] [end] [focus] [hand] [tags] [tier]` | フォーム解析（**プライベート/スレッド内のみ**、必須はvideoだけ他は全部任意）。drill省略時はプライベート内セレクト選択→チャンネル既定→自動分類。比較対象は pro_mode で自動/お手本リスト/自分の動画。tier省略で通常版、「上位版 Colab GPU」は精密だが数分〜10分（下記） |
-| `/iq youtube_url [start] [end]` | プロの試合動画をGeminiで戦術解説（要GEMINI_API_KEY） |
-| `/match video` | 自分の試合切り抜きをGeminiで判断分析（要GEMINI_API_KEY、60秒以内推奨） |
-| `/help` | 使い方Embed＋ボタン（プライベート作成/プロ一覧/自己ベスト/クイズ）、自分だけ表示 |
-| `/mystats` | 自分の解析数・種目別ベスト・直近推移＋ランキング掲載ON/OFF・記録全削除ボタン（自分だけ表示） |
-| `/quiz` | 戦術IQクイズ4択（`bot/quiz.json` 20問、Worker即判定＋解説） |
-| `/pb` `/pro` | 自己ベストTOP5 / プロお手本ライブラリ |
-| `/find` `/voice` | 過去解析をタグ検索（`/analyze tags`で付与）/ 音声メモ案内 |
-| `/compare [drill]` | 同じ種目の直近2本の総合・5軸差分（自分だけ表示） |
-| `/goal [target] [drill]` | 目標点までの差・伸びペース・到達本数目安・伸ばす軸（自分だけ表示） |
-| `/drill [drill]` | 弱点軸（直近5本平均）に合わせた15分練習メニュー（自分だけ表示） |
-| `/streak` | 直近14日の活動カレンダー（解析＋クイズ）と連続日数（自分だけ表示） |
-| `/report` | 直近7/28日の本数・平均・ベスト・弱点/強み軸・種目内訳（自分だけ表示） |
-| `/today` | 今日やること（解析/クイズ済み判定・重点軸・次の一手、自分だけ表示） |
-| `/next` | 次に撮る1本（未実施・間隔が空いた種目と意識する軸、自分だけ表示） |
-| `/consistency` | スコア安定度（中央値・四分位範囲・ばらつき最大の軸、自分だけ表示） |
-| `/forecast` | 回帰直線によるスコア予測と目標到達目安（自分だけ表示） |
-| `/axis` | 5軸プロフィール（強み・弱点軸、自分だけ表示） |
-| `/plan` | 履歴から作る7日間の練習プラン（自分だけ表示） |
-| `/warmup` | ジャンル別5分ウォームアップ（どこでも可） |
-| `/season` | 月ごとの本数・平均・ベスト（自分だけ表示） |
-| `/milestone` | 次の本数・スコア・継続マイルストーン（自分だけ表示） |
-| `/calendar` | 直近28日の活動ヒートマップ（自分だけ表示） |
-| `/export` | 自分の直近30本をCSV形式で表示（自分だけ表示） |
-| `/sessions` | 直近7セッション（日別）の本数・平均・ベスト（自分だけ表示） |
-| `/peak` | ベスト/最多セッションと最高の1本（自分だけ表示） |
-| `/volume` | 直近4週の練習量（自分だけ表示） |
-| `/recovery` | 最終記録からの間隔と休み方の目安（自分だけ表示） |
-| `/distribution` | スコア分布ヒストグラム・中央値（自分だけ表示） |
-| `/weekday` | 曜日ごとの本数・平均点（自分だけ表示） |
-| `/balance` | 種目バランス・割合（自分だけ表示） |
-| `/momentum` | 直近5本vs前5本の勢い（自分だけ表示） |
-| `/hour` | 時間帯別の本数・平均（自分だけ表示） |
-| `/focus` | 弱点軸の頻度（自分だけ表示） |
-| `/grade` | グレード分布と次のグレードまで（自分だけ表示） |
-| `/records` | 5軸それぞれの自己記録（自分だけ表示） |
-| `/improve` | 最初5本vs直近5本の改善率（自分だけ表示） |
-| `/tags` | タグ別の本数・平均・ベスト（自分だけ表示） |
-| `/recent` | 直近10本と同種目の前回比（自分だけ表示） |
-| `/climb` | 自己ベスト更新の履歴（自分だけ表示） |
-| `/dormant` | しばらく撮っていない種目（自分だけ表示） |
-| `/synergy` | 5軸の連動・相関（自分だけ表示） |
-| `/gap` | 撮影間隔の統計（自分だけ表示） |
-| `/outlier` | 平均から外れたクリップ（自分だけ表示） |
-| `/range` | 種目ごとのスコア範囲・四分位（自分だけ表示） |
-| `/plateau` | 停滞判定（直近の傾き）（自分だけ表示） |
-| `/firstlast` | 初回→直近の伸び（自分だけ表示） |
-| `/variety` | 種目の多様性（自分だけ表示） |
-| `/percentile` | 自分の位置・百分位（自分だけ表示） |
-| `/efficiency` | 伸びの効率（1本/1週間あたり）（自分だけ表示） |
-| `/axisgap` | 軸ギャップ（最強−最弱の推移）（自分だけ表示） |
-| `/bestday` | ベストデー（日別平均TOP3）（自分だけ表示） |
-| `/volatility` | スコアの振れ幅と床（自分だけ表示） |
-| `/heatmap` | 撮影ヒートマップ（曜日×時間帯）（自分だけ表示） |
-| `/depth` | セッション内の位置別スコア（自分だけ表示） |
-| `/weekend` | 平日 vs 週末のスコア（自分だけ表示） |
-| `/ceiling` | 天井（上位3本平均）と普段の差（自分だけ表示） |
-| `/peakwindow` | ピーク期（5本移動平均の最高期）（自分だけ表示） |
-| `/rhythm` | 撮影リズムの規則性（間隔のばらつき）（自分だけ表示） |
-| `/weaktrend` | 弱点軸の推移（前半→直近）（自分だけ表示） |
-| `/drought` | ベスト更新からの日数・種目別（自分だけ表示） |
-| `/sessionbest` | 日別ベストの推移（自分だけ表示） |
-| `/techgap` | 種目間ギャップ・最強−最弱（自分だけ表示） |
-| `/quality` | 撮影品質・信頼度と検出率（自分だけ表示） |
-| `/coverage` | 軸カバー率・70点以上の割合（自分だけ表示） |
-| `/metrics` | 生指標の推移・膝角/ヘッドアップ等（自分だけ表示） |
-| `/genremix` | ジャンル配分（自分だけ表示） |
-| `/promix` | 比較対象の配分・自動/テンプレ/自前（自分だけ表示） |
-| `/shooting` | シュート指標の推移（自分だけ表示） |
-| `/handmix` | 利き手・L/R反転の内訳（自分だけ表示） |
-| `/tagrate` | タグ付け率（自分だけ表示） |
-| `/prouse` | 比較したプロの内訳（自分だけ表示） |
-| `/detecttrend` | 骨格検出率の推移・前半→直近（自分だけ表示） |
-| `/archive` | アーカイブ完全度・リンク/元動画/タグ（自分だけ表示） |
-| `/strongtrend` | 強み軸の推移・前半→直近（自分だけ表示） |
-| `/techtrend` | 種目別の推移・前半→直近（自分だけ表示） |
-| `/conftrend` | 信頼度の内訳の推移（自分だけ表示） |
-| `/topclips` | 自分の高得点クリップTOP5（自分だけ表示） |
-| `/floortrend` | 床（下位25%）の推移（自分だけ表示） |
-| `/lowclips` | 自分の低得点クリップTOP5（自分だけ表示） |
-| `/genretrend` | ジャンル別の推移・前半→直近（自分だけ表示） |
-| `/recentbest` | 直近7/28日のベストと全期間ベスト（自分だけ表示） |
-| `/tagperf` | タグ付きとタグなしの点差（自分だけ表示） |
-| `/handperf` | 利き手指定別の点差（自分だけ表示） |
-| `/mirrorperf` | L/R反転と通常の点差（自分だけ表示） |
-| `/voltrend` | 撮影ペースの推移・直近28日vs前28日（自分だけ表示） |
-| `/consisttrend` | スコアのばらつきの推移（自分だけ表示） |
-| `/comeback` | ブランク明けのスコア変化（自分だけ表示） |
-| `/badge` | 実績バッジ（解析本数・ベスト点・全種目・活動日・クイズ正解、自分だけ表示） |
-| `/checklist [genre]` | ジャンル別・撮影前チェックリスト（どこでも可） |
-| `/leaderboard [drill]` | 全員の種目別ベストTOP5（ユーザーごとの最高点、結果リンクは出さない、自分だけ表示） |
-| `/admin` | 管理者パネル（プロ動画追加/編集/削除・統計、管理者のみ） |
+| 📌-はじめに パネル | 🔒専用チャンネル作成／📊記録を見る（カテゴリ別セレクト）／🧠IQ・クイズ／🎬プロお手本 |
+| 🎯-form-inbox パネル | 受付専用。🔒専用チャンネル作成ボタンのみ（スパム防止） |
+| 🔒プライベート内 | ジャンルセレクト＋「🎥動画を解析する」ボタン→モーダル（動画ファイル選択・比較対象動画・タグ・開始/終了秒）。「⚙️解析オプション」で解析版（通常/上位Colab GPU）・比べる相手（自動/テンプレ/自前）・利き手・位置を事前選択（15分保持） |
+| 🧠-match-iq パネル | 「🧠プロ解説」→モーダル（YouTube URL＋開始/終了秒）、「🏒試合分析」→モーダル（動画選択）、❓クイズ、🎬プロお手本 |
+| 📈-growth-log パネル | 記録系89件をカテゴリ別セレクト5本で表示（📊基本16／📈推移21／🎯弱点・軸14／⚖️比較・内訳17／🗓️習慣・その他21）。引数がある項目（自己ベスト・検索・目標・予測・撮影チェック等）はモーダル入力（空欄=既定値、種目・ジャンルは日本語名可） |
+| 🛠️-admin-panel | 管理者ボタン（一覧/追加/編集/削除/統計/ヘルスチェック）。`/admin` でも同じ |
+| `/analyze video [drill] [pro_mode] [pro_template] [pro_video] [start] [end] [focus] [hand] [tags] [tier]` | フォーム解析の代替経路（**プライベート/スレッド内のみ**、必須はvideoだけ）。drill省略時はセレクト選択→チャンネル既定→自動分類 |
+| `/help` | ボタン中心の使い方（自分だけ表示） |
+
+記録カテゴリの内訳（旧コマンド名）:
+📊基本=mystats,pb,leaderboard,compare,find,goal,drill,streak,report,today,next,badge,recent,topclips,lowclips,quiz／
+📈推移=forecast,consistency,improve,firstlast,climb,plateau,momentum,volatility,ceiling,peakwindow,weaktrend,strongtrend,techtrend,genretrend,floortrend,conftrend,detecttrend,voltrend,consisttrend,recentbest,sessionbest／
+🎯弱点・軸=axis,focus,axisgap,coverage,records,grade,synergy,quality,metrics,shooting,checklist,warmup,plan,pro／
+⚖️比較・内訳=balance,variety,percentile,efficiency,techgap,genremix,promix,handmix,tagrate,prouse,archive,tags,tagperf,handperf,mirrorperf,distribution,range／
+🗓️習慣・その他=season,milestone,calendar,export,sessions,peak,volume,recovery,weekday,hour,heatmap,depth,weekend,rhythm,drought,gap,outlier,comeback,dormant,bestday,voice。
+🧠match-iqボタン=iq,match。新チャンネルは不要（既存パネル再投稿で移行）。
 
 解析結果のボタン: 📩DMに送る / 🌐全体に共有 / 🔁L/R反転で再解析 / 📊成長グラフ
 （グラフは `graph.yml` + `bot/graph_job.py` が本人の推移PNGをスレッドへ投稿）。
@@ -470,11 +398,11 @@ Botには「チャンネルの管理」「メッセージの送信」等の権�
 
 - **チャンネルの意味づけ**: コマンドごとに使えるチャンネルを固定し、
   対象外ではephemeralで正しいチャンネルへリンク付き誘導する。
-  `/analyze`=🎯-form-inbox/📌-はじめに/🔒プライベート、
-  `/iq`・`/match`=🧠-match-iq/🔒プライベート、
-  `/pb`・`/leaderboard`・`/mystats`=📈-growth-log/📌-はじめに/🔒プライベート、
+  解析（🎥ボタン/`/analyze`）=🔒プライベート/スレッドのみ、
+  プロ解説・試合分析=🧠-match-iq/🔒プライベート、
+  記録系=📈-growth-log/📌-はじめに/🔒プライベート、
   `/admin`=🛠️-admin-panel（管理者はロックアウト防止のため誘導対象外）。
-  `/help`・`/pro`・`/quiz` はどこでも可。プライベートチャンネルは
+  クイズ・プロお手本・撮影チェック等はどこでも可。プライベートチャンネルは
   カテゴリID/`private-`名で判定し、スレッドは親チャンネルの役割を継ぐ
   （判定失敗時は通す）。チャンネルIDは `worker/wrangler.toml` の
   `*_CHANNEL_ID` 変数で上書き可（既定値はWorker内蔵）。
