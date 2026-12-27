@@ -4068,9 +4068,12 @@ function labeledModal(customId, title, fields) {
   }});
 }
 const textField = (id, placeholder, required = false) =>
-  ({ type: 4, custom_id: id, style: 1, required, placeholder });
+  ({ type: 4, custom_id: id, style: 1, required,
+     ...(placeholder ? { placeholder } : {}) });
 const fileField = (id, required = true) =>
-  ({ type: 19, custom_id: id, min_values: required ? 1 : 0, max_values: 1 });
+  ({ type: 19, custom_id: id, required,
+     min_values: required ? 1 : 0, max_values: 1,
+     file_types: ["video"] });
 
 function analyzeModal() {
   return labeledModal("modal:analyze", "🎥 動画を解析する", [
